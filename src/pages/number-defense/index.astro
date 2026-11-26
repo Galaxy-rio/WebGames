@@ -58,7 +58,7 @@ const metrics = [
     <meta name="theme-color" content="#bed960" />
     <meta
       name="description"
-      content="用六种运算塔搭起防线，让实数和复数敌人的血量收敛到零。"
+      content="用加、减、乘、除和模长塔搭起防线，让敌人的血量收敛到零。"
     />
     <link
       rel="icon"
@@ -147,7 +147,7 @@ const metrics = [
                 viewBox={`0 0 ${FIELD_WIDTH} ${FIELD_HEIGHT}`}
                 tabindex="0"
                 role="application"
-                aria-label="塔防战场，24 列 16 行。方向键选择格子，回车建塔或查看，数字键 1 至 6 选择塔。"
+                aria-label={`塔防战场，${COLS} 列 ${ROWS} 行。方向键选择格子，回车建塔或查看，数字键 1 至 ${OPERATORS.length} 选择塔。`}
               >
                 <g id="terrain" set:html={fieldArtwork(first)} />
                 <g id="cursor"></g>
@@ -271,7 +271,7 @@ const metrics = [
           <section class="shop panel">
             <div class="strip violet">
               <h2><HudIcon name="tools" size={17} />运算塔</h2><span
-                class="strip-meta">1 — 6</span
+                class="strip-meta">1 — {OPERATORS.length}</span
               >
             </div>
             <div class="shop-grid" role="group" aria-label="选择要建造的运算塔">
@@ -284,7 +284,7 @@ const metrics = [
                     aria-pressed="false"
                     title={
                       op === 'modulus'
-                        ? '取目标的模长 |z|'
+                        ? '取目标的绝对值 |x|'
                         : `基础运算 ${TOWERS[op].sign} ${TOWERS[op].base}`
                     }
                     aria-label={`${TOWERS[op].name}，${TOWERS[op].cost} 部署点，快捷键 ${i + 1}`}
@@ -376,7 +376,7 @@ const metrics = [
           每关从空场和 5000
           部署点开始。点塔卡后在道路旁建造，再点同一张塔卡放下。点击已建塔，塔上方的叉号可拆除并返还标示的全部造价。
         </p>
-        <h3>六种运算</h3><div class="help-towers">
+        <h3>五种运算</h3><div class="help-towers">
           {
             OPERATORS.map((op) => (
               <div>
@@ -385,10 +385,8 @@ const metrics = [
                   <p>
                     <b>{TOWERS[op].name}</b>
                     {op === 'modulus'
-                      ? '取目标的模长 |z|。'
-                      : op === 'root'
-                        ? '按整数次数开根，分出全部根。'
-                        : `让目标${TOWERS[op].action}塔的数值。`}
+                      ? '取目标的绝对值，例如 −8 变为 8。'
+                      : `让目标${TOWERS[op].action}塔的数值。`}
                   </p>
                 </>
               </div>
@@ -399,10 +397,12 @@ const metrics = [
           每座塔占一格，攻击半径为四格，也会影响周围八格的塔。加号和乘号同样会攻击敌人，可能让敌人的数值增大。
         </p>
         <h3>相邻塔如何结算</h3><p>
-          先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再计算斜角四邻。每轮依次取模长、开根、乘除、加减。对相邻塔开根时使用完整次数，取一个实数根。例如正数开平方取正根，负数开平方则跳过这一次运算。
+          先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再计算斜角四邻。每轮依次取模长、乘除、加减。模长塔自身没有数值，对相邻塔取绝对值。
         </p>
         <p>
-          模长塔自身没有数值，对相邻塔取绝对值。数值为零的乘除塔停止攻击与联动。灰色塔身表示停火，重新布阵可以使它恢复。
+          加减塔初值为 1，乘除塔初值为 0。每轮跳过数值为 0
+          的邻塔。零值塔仍可接受其他塔的加减，例如在一座除号塔的左右各放一座加号塔，就会得到
+          ÷2。最终数值为 0 的塔变灰并停火。
         </p>
         <h3>乘除塔何时开火</h3><p>
           除号塔要求目标血量的绝对值至少为除数的平方，乘号塔要求至少为乘数倒数的平方。两者都取塔联动后的最终数值。例如
@@ -410,16 +410,7 @@ const metrics = [
           时，这两座塔就会跳过它。
         </p>
         <p>
-          每座塔每秒可攻击一次，优先选择射程内符合条件且离核心路程最短的敌人。同时开火时依次结算模长、根号、乘除、加减，同级按地图从上到下、从左到右的顺序命中。
-        </p>
-        <h3>根号与复数</h3><p>
-          根号塔基础次数为 2。攻击只取次数的整数部分，低于 1 时停火。开 n
-          次根会在原位分成 n 个敌人，保留小数和复数根。9 的平方根是 3、−3，16
-          的四次根是 2、2i、−2、−2i。负实根成为精英，其余根继承原敌人的身份。
-        </p><p>
-          青色菱形敌人带有虚部，以双倍速度移动。加减改变实部，乘除同时缩放实部和虚部。模长塔会把
-          3+4i 化为 5，恢复正常移速。大量同位置的复数根用 ×数量
-          显示，每次攻击只作用于其中一个。
+          每座塔每秒可攻击一次，优先选择射程内符合条件且离核心路程最短的敌人。同时开火时依次结算模长、乘除、加减，同级按地图从上到下、从左到右的顺序命中。
         </p>
         <h3>普通与精英</h3><p>
           圆形普通敌人的血量低于 1
@@ -428,9 +419,9 @@ const metrics = [
           点耐久，精英扣 2 点。
         </p>
         <p class="keys">
-          <kbd>1–6</kbd>选塔 <kbd>方向键</kbd>选格 <kbd>Enter</kbd>建造或查看 <kbd
-            >空格</kbd
-          >开始或暂停
+          <kbd>1–{OPERATORS.length}</kbd>选塔 <kbd>方向键</kbd>选格 <kbd
+            >Enter</kbd
+          >建造或查看 <kbd>空格</kbd>开始或暂停
         </p>
       </div>
     </dialog>

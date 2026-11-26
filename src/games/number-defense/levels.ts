@@ -1,9 +1,8 @@
 import { COLS, ROWS, type Cell, type EnemyKind, type Tower } from './rules.ts';
-import type { HealthSeed } from './health.ts';
 
 export interface EnemyGroup {
   kind: EnemyKind;
-  hp: HealthSeed;
+  hp: number;
   count: number;
   route: number;
 }
@@ -40,7 +39,7 @@ function path(...points: [number, number][]): Cell[] {
 }
 
 const group = (
-  hp: HealthSeed,
+  hp: number,
   count: number,
   kind: EnemyKind = 'normal',
   route = 0,
@@ -50,7 +49,7 @@ export const LEVELS: Level[] = [
   {
     name: '折线前哨',
     focus: '单线防守',
-    hint: '在弯道内侧建塔，可以多攻击几次。',
+    hint: '除号塔起始为 0。在它左右各放一座加号塔，就能得到 ÷2。',
     funds: 5000,
     lives: 6,
     paths: [
@@ -111,8 +110,8 @@ export const LEVELS: Level[] = [
   },
   {
     name: '双线汇流',
-    focus: '复数与双入口',
-    hint: '复数敌人移速翻倍。试试在入口放一座模长塔，把 3+4i 变成 5，再用减号塔收尾。',
+    focus: '双入口协防',
+    hint: '两路敌人在中段汇合。用模长塔把负数精英转为正数，再用减号塔收尾。',
     funds: 5000,
     lives: 8,
     paths: [
@@ -140,20 +139,12 @@ export const LEVELS: Level[] = [
     towers: [],
     waves: [
       {
-        groups: [
-          group(14, 5),
-          group(18, 5, 'normal', 1),
-          group({ real: 3, imaginary: 4 }, 2, 'normal', 1),
-        ],
+        groups: [group(14, 5), group(18, 5, 'normal', 1)],
         interval: 0.85,
         speed: 1.95,
       },
       {
-        groups: [
-          group(32, 6),
-          group(-16, 5, 'elite', 1),
-          group({ real: 5, imaginary: -12 }, 3),
-        ],
+        groups: [group(32, 6), group(-16, 5, 'elite', 1)],
         interval: 0.85,
         speed: 2.1,
       },

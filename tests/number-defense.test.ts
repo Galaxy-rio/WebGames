@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Battle, STEP } from '../src/games/number-defense/engine.ts';
-import type { HealthSeed } from '../src/games/number-defense/health.ts';
 import { LEVELS, type Level } from '../src/games/number-defense/levels.ts';
 import {
   COLS,
@@ -137,7 +136,9 @@ test('every route stays within the 24 by 16 board and each test mission starts e
     assert.deepEqual(level.towers, []);
     assert.equal(level.funds, 5000);
     assert.ok(
-      level.waves.every((w) => w.groups.every((g) => level.paths[g.route])),
+      level.waves.every((w) =>
+        w.groups.every((g) => level.paths[g.route] && Number.isFinite(g.hp)),
+      ),
     );
   }
   assert.equal(LEVELS[2]!.paths.length, 2);
@@ -173,7 +174,7 @@ test('building and selling recalculate from bases, conserve funds and respect al
 
 function shortLevel(
   towers: Tower[],
-  hp: HealthSeed = 12,
+  hp = 12,
   kind: EnemyKind = 'elite',
 ): Level {
   return {
@@ -196,10 +197,11 @@ function shortLevel(
   };
 }
 
-test('all six towers fire exactly 30 simulation ticks apart while a target is in range', () => {
+test('each active tower fires exactly 30 simulation ticks apart while a target is in range', () => {
   assert.equal(30 * STEP, 1);
   for (const op of OPERATORS) {
-    const level = shortLevel([{ x: 1, y: 1, op, base: TOWERS[op].base }], 128);
+    const base = op === 'modulus' ? null : 1;
+    const level = shortLevel([{ x: 1, y: 1, op, base }], 128);
     level.waves[0]!.speed = 0.05;
     const battle = new Battle(level);
     battle.startWave();
@@ -435,182 +437,175 @@ test('an elite can cross zero during combat, remain frozen on pause, then reach 
   assert.equal(battle.startWave(), false);
 });
 
-test('tower snapshots apply modulus, real roots, scaling and addition in that order', () => {
+test('the five buildable operators have distinct zero and valueless starting states', () => {
+  assert.deepEqual(
+    OPERATORS.map((op) => [op, TOWERS[op].base]),
+    [
+      ['subtract', 1],
+      ['add', 1],
+      ['multiply', 0],
+      ['divide', 0],
+      ['modulus', null],
+    ],
+  );
+  const battle = new Battle(shortLevel([]));
+  const center = { x: 2, y: 2 };
+  assert.ok(battle.place(center, 'divide'));
+  assert.equal(battle.towerAt(center)!.targetMinimum, null);
+  for (const x of [1, 3]) assert.ok(battle.place({ x, y: 2 }, 'add'));
+  assert.equal(battle.towerAt(center)!.value, 2);
+  assert.equal(minimumLabel(battle.towerAt(center)!.targetMinimum!), '4');
+  assert.ok(battle.sell({ x: 1, y: 2 }));
+  assert.equal(battle.towerAt(center)!.value, 1);
+  assert.ok(battle.sell({ x: 3, y: 2 }));
+  assert.equal(battle.towerAt(center)!.targetMinimum, null);
+});
+
+test('zero sources skip attacks and neighbor operations in either pass while still accepting buffs', () => {
+  for (const op of ['add', 'subtract', 'multiply', 'divide'] as const) {
+    const tower = { x: 2, y: 2, op, base: 0 };
+    const battle = new Battle(shortLevel([tower]));
+    battle.startWave();
+    for (let i = 0; i < 15; i++) battle.tick();
+    assert.equal(battle.towers[0]!.targetMinimum, null, op);
+    assert.deepEqual(battle.enemies[0]!.label, ['12', '']);
+    assert.equal(battle.effects.length, 0);
+    for (const y of [2, 3]) {
+      const [source, neighbor] = resolveTowers([
+        tower,
+        { x: 3, y, op: 'add', base: 3 },
+      ]);
+      assert.equal(neighbor!.value, 3);
+      assert.equal(source!.value, 3);
+    }
+  }
+  const diagonal = { x: 5, y: 5, op: 'add', base: 6 } as const;
+  const [inactive, , preserved] = resolveTowers([
+    { x: 4, y: 4, op: 'multiply', base: 1 },
+    { x: 3, y: 4, op: 'subtract', base: 1 },
+    diagonal,
+  ]);
+  assert.equal(inactive!.side, 0);
+  assert.equal(preserved!.value, 6);
+  const [activated, , , halved] = resolveTowers([
+    { x: 4, y: 4, op: 'divide', base: 0 },
+    { x: 3, y: 4, op: 'add', base: 1 },
+    { x: 4, y: 3, op: 'add', base: 1 },
+    diagonal,
+  ]);
+  assert.equal(activated!.side, 2);
+  assert.equal(halved!.value, 3);
+});
+
+test('two adjacent subtraction towers cancel and selling one reactivates the other in combat', () => {
+  const level = shortLevel([]);
+  level.waves[0]!.speed = 0.05;
+  const battle = new Battle(level);
+  const first = { x: 1, y: 1 },
+    second = { x: 2, y: 1 };
+  assert.ok(battle.place(first, 'subtract'));
+  assert.ok(battle.place(second, 'subtract'));
+  assert.ok(
+    battle.towers.every((t) => t.value === 0 && t.targetMinimum === null),
+  );
+  battle.startWave();
+  battle.tick();
+  assert.equal(battle.effects.length, 0);
+  assert.ok(battle.sell(second));
+  battle.tick();
+  assert.deepEqual(battle.enemies[0]!.label, ['11', '']);
+});
+
+test('modulus takes absolute values before scaling and subtraction on neighbors and enemies', () => {
   const layout: Tower[] = [
     { x: 3, y: 3, op: 'add', base: -16 },
     { x: 3, y: 2, op: 'subtract', base: 1 },
-    { x: 2, y: 3, op: 'multiply', base: 2 },
-    { x: 4, y: 3, op: 'root', base: 2 },
+    { x: 2, y: 3, op: 'multiply', base: -2 },
     { x: 3, y: 4, op: 'modulus', base: null },
   ];
   const resolved = resolveTowers(layout);
-  assert.equal(resolved[0]!.side, 7); // sqrt(|-16|) × 2 - 1
-  const modulus = resolved[4]!;
+  assert.equal(resolved[0]!.value, -33);
+  const modulus = resolved[3]!;
   assert.deepEqual(
     [modulus.base, modulus.side, modulus.value, modulus.operand],
     [null, null, null, null],
   );
+  assert.notEqual(modulus.targetMinimum, null);
   assert.deepEqual(resolveTowers([...layout].reverse()).reverse(), resolved);
-  for (const [base, degree, expected] of [
-    [-9, 2, -9],
-    [-8, 3, -2],
-    [32, 2.5, 4],
-    [4, 0.5, 16],
-    [4, 0, 4],
-  ] as const) {
-    const [target] = resolveTowers([
-      { x: 1, y: 1, op: 'add', base },
-      { x: 2, y: 1, op: 'root', base: degree },
-    ]);
-    assert.equal(target!.side, expected);
-  }
-});
-
-test('integer attack degrees retain every real and complex branch, fractional values and repeated zero roots', () => {
-  for (const [hp, degree, expected] of [
-    [16, 4.9, ['2', '2i', '−2', '−2i']],
-    [-9, 2, ['3i', '−3i']],
-    [2, 2, ['1.41', '−1.41']],
-    [0, 3, ['0', '0', '0']],
-    [{ real: 3, imaginary: 4 }, 2, ['2+i', '−2−i']],
-  ] as const) {
-    const roots = new Health(hp).hit('root', degree)!;
-    assert.equal(roots.degree, BigInt(expected.length));
-    assert.deepEqual(
-      expected.map((_, i) => roots.at(BigInt(i)).parts().join('')),
-      expected,
-    );
-  }
-  const roots = new Health(2).roots(2n);
-  assert.equal(
-    roots.at(0n).meetsMinimum({ numerator: 14142n, denominator: 10000n }),
-    true,
+  const hp = new Health(-7.25);
+  hp.hit('modulus', null);
+  assert.deepEqual(hp.parts(), ['7', '.25']);
+  hp.hit('modulus', null);
+  assert.deepEqual(hp.parts(), ['7', '.25']);
+  const battle = new Battle(
+    shortLevel(
+      [
+        { x: 2, y: 2, op: 'subtract', base: 1 },
+        { x: 3, y: 0, op: 'multiply', base: -2 },
+        { x: 0, y: 3, op: 'modulus', base: null },
+      ],
+      -16,
+    ),
   );
-  assert.equal(
-    roots.at(0n).meetsMinimum({ numerator: 14143n, denominator: 10000n }),
-    false,
-  );
-});
-
-test('complex HP scales both components and doubles travel speed until taking its modulus', () => {
-  const hp = new Health({ real: 3, imaginary: 4 });
-  assert.equal(hp.meetsMinimum({ numerator: 5n, denominator: 1n }), true);
-  assert.equal(
-    hp.meetsMinimum({ numerator: 5001n, denominator: 1000n }),
-    false,
-  );
-  hp.hit('add', -3);
-  hp.hit('multiply', 0.5);
-  assert.equal(hp.parts().join(''), '2i');
-  hp.hit('divide', -2);
-  hp.hit('subtract', 2);
-  assert.equal(hp.parts().join(''), '−2−i');
-  assert.equal(hp.defeated('normal'), false);
-  assert.equal(
-    new Health({ real: 3, imaginary: -1e-6 }).parts().join(''),
-    '3−1e-6i',
-  );
-  const level = shortLevel([], { real: 3, imaginary: 4 }, 'normal');
-  const battle = new Battle(level);
-  battle.startWave();
-  battle.tick();
-  assert.equal(battle.enemies[0]!.distance, 2 * STEP);
-  assert.ok(battle.place({ x: 1, y: 1 }, 'modulus'));
-  battle.tick();
-  assert.equal(battle.enemies[0]!.health.complex, false);
-  assert.deepEqual(battle.enemies[0]!.label, ['5', '']);
-  assert.equal(battle.enemies[0]!.distance, 3 * STEP);
-});
-
-test('modulus hits before roots, negative real branches survive, and sub-unit root towers stay idle', () => {
-  const level = shortLevel(
-    [
-      { x: 3, y: 0, op: 'root', base: 2.9 },
-      { x: 0, y: 3, op: 'modulus', base: null },
-    ],
-    { real: 3, imaginary: 4 },
-    'normal',
-  );
-  const battle = new Battle(level);
   battle.startWave();
   battle.tick();
   assert.deepEqual(
     battle.enemies.map((e) => [e.kind, e.label.join(''), e.distance]),
-    [
-      ['normal', '2.23', STEP],
-      ['elite', '−2.23', STEP],
-    ],
+    [['elite', '−33', STEP]],
   );
-  for (const base of [-2, 0, 0.99, 1]) {
-    const b = new Battle(
-      shortLevel([{ x: 1, y: 1, op: 'root', base }], 9, 'normal'),
-    );
-    b.startWave();
-    b.tick();
-    assert.equal(b.towers[0]!.targetMinimum === null, base < 1);
-    assert.equal(
-      b.effects.filter((e) => e.type === 'shot').length,
-      base === 1 ? 1 : 0,
-    );
-    assert.deepEqual(b.enemies[0]!.label, ['9', '']);
-  }
-});
-
-test('large root families keep every branch and detach only the enemy that was hit', () => {
-  const b = new Battle(
-    shortLevel([{ x: 1, y: 1, op: 'root', base: 1000000 }], 16, 'normal'),
-  );
-  const count = (complexOnly = false) =>
-    b.enemies
-      .filter((e) => !complexOnly || e.health.complex)
-      .reduce(
-        (sum, e) => sum + (e.roots ? e.roots.end - e.roots.start : 1n),
-        0n,
-      );
-  b.startWave();
-  b.tick();
-  assert.equal(count(), 1000000n);
-  assert.equal(count(true), 999998n);
-  assert.ok(b.enemies.length <= 5);
-  assert.ok(b.sell({ x: 1, y: 1 }));
-  assert.ok(b.place({ x: 1, y: 1 }, 'modulus'));
-  b.tick();
-  assert.equal(count(), 1000000n);
-  assert.equal(count(true), 999997n);
-  for (let t = 0; t < 40; t++) b.tick();
-  assert.equal(b.phase, 'lost');
 });
 
 test('all three missions can be cleared through their regular building and wave controls', () => {
   type Build = [Operator, number, number];
+  // The two addition towers power the zero-base divider from opposite sides.
+  const divider = (
+    x: number,
+    y: number,
+    axis: 'horizontal' | 'vertical',
+  ): Build[] => {
+    const dx = axis === 'horizontal' ? 1 : 0,
+      dy = 1 - dx;
+    return [
+      ['add', x - dx, y - dy],
+      ['divide', x, y],
+      ['add', x + dx, y + dy],
+    ];
+  };
   const plans: Build[][] = [
     [
-      ['divide', 11, 8],
-      ['divide', 8, 8],
-      ['divide', 9, 5],
+      ...divider(11, 8, 'vertical'),
+      ...divider(8, 8, 'horizontal'),
+      ...divider(9, 5, 'horizontal'),
       ['subtract', 20, 4],
       ['subtract', 13, 6],
+      ['subtract', 20, 10],
+      ['subtract', 15, 6],
+      ['subtract', 20, 13],
     ],
     [
       ['modulus', 7, 7],
-      ['divide', 6, 13],
-      ['divide', 7, 9],
-      ['divide', 4, 4],
+      ...divider(6, 13, 'horizontal'),
+      ...divider(7, 9, 'horizontal'),
+      ...divider(4, 4, 'horizontal'),
       ['subtract', 13, 12],
       ['subtract', 21, 14],
+      ['subtract', 19, 13],
     ],
     [
       ['modulus', 4, 10],
       ['modulus', 14, 7],
-      ['divide', 1, 3],
-      ['divide', 5, 4],
-      ['divide', 12, 5],
-      ['divide', 4, 15],
-      ['divide', 8, 9],
-      ['divide', 7, 3],
-      ['subtract', 21, 10],
+      ...divider(1, 3, 'horizontal'),
+      ...divider(5, 4, 'vertical'),
+      ...divider(12, 5, 'horizontal'),
+      ...divider(4, 15, 'horizontal'),
+      ...divider(7, 3, 'vertical'),
       ['subtract', 11, 10],
       ['subtract', 14, 6],
+      ['subtract', 21, 8],
+      ['subtract', 20, 6],
+      ['subtract', 16, 9],
+      ['subtract', 22, 6],
+      ['subtract', 18, 8],
     ],
   ];
   for (const [index, level] of LEVELS.entries()) {

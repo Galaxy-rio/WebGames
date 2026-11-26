@@ -12,6 +12,7 @@ import {
   minimumLabel,
   numberParts,
   promotesToElite,
+  resolveTowers,
   targetMinimum,
   type Cell,
   type Operator,
@@ -96,12 +97,24 @@ export function startDefense() {
       layer.replaceChildren();
       return;
     }
+    const invalid = !!(!tower && op && battle.buildIssue(cell, op));
+    let preview = tower;
+    if (!tower && op && !invalid) {
+      // Two neighbor passes can reach at most two cells away.
+      const nearby = battle.towers.filter(
+        (t) => Math.abs(t.x - cell.x) <= 2 && Math.abs(t.y - cell.y) <= 2,
+      );
+      preview = resolveTowers([
+        ...nearby,
+        { ...cell, op, base: TOWERS[op].base },
+      ]).at(-1);
+    }
     layer.innerHTML = fieldCursor(
       cell,
       tower?.op ?? op,
       !tower && !!op,
-      !tower && !!op && !!battle.buildIssue(cell, op),
-      tower?.targetMinimum === null,
+      invalid,
+      preview?.targetMinimum === null,
     );
   }
 
@@ -120,7 +133,7 @@ export function startDefense() {
       description = battle.buildIssue(keyboardCell, op) || '可以建塔';
     field.setAttribute(
       'aria-label',
-      `塔防战场，${COLS} 列 ${ROWS} 行。${address(keyboardCell)}，${description}。方向键选格，回车建造或查看，数字键 1 至 6 选塔。`,
+      `塔防战场，${COLS} 列 ${ROWS} 行。${address(keyboardCell)}，${description}。方向键选格，回车建造或查看，数字键 1 至 ${OPERATORS.length} 选塔。`,
     );
   }
 
@@ -158,16 +171,9 @@ export function startDefense() {
     el('inspect-icon').innerHTML = towerIcon(kind, minimum === null);
     setText('inspect-name', def.name);
     let action = `命中时${def.action}${approximate ? '约 ' : ' '}${shown}${promotion}`;
-    if (kind === 'modulus') action = '将目标化为非负实数 |z|';
-    else if (kind === 'root') {
-      const degree = tower?.operand
-        ? tower.operand.numerator / tower.operand.denominator
-        : BigInt(Math.trunc(def.base!));
-      action =
-        minimum === null
-          ? '次数小于 1，停火中'
-          : `开 ${degree} 次根，产生 ${degree} 个根`;
-    } else if (minimum === null) action = '攻击值为 0，停火中';
+    if (kind === 'modulus') action = '对目标取绝对值，例如 −8 变为 8';
+    else if (minimum === null)
+      action = '数值为 0，停火中。可用相邻的加减塔激活。';
     setText('attack-description', action);
     const threshold =
       minimum && minimum.numerator > 0n
@@ -222,13 +228,9 @@ export function startDefense() {
       .map((g) => {
         const hp = new Health(g.hp);
         const label = hp.parts().join('');
-        const type = hp.complex
-          ? '复数 · 双倍移速'
-          : g.kind === 'elite'
-            ? '精英'
-            : '普通';
+        const type = g.kind === 'elite' ? '精英' : '普通';
         const title = `${type}，数值 ${label}，共 ${g.count} 个`;
-        return `<span class="enemy-batch" title="${title}" aria-label="${title}"><b class="enemy-token ${hp.complex ? 'complex' : g.kind} ${hp.negative ? 'negative' : ''}">${label}</b><span class="batch-count">×${g.count}</span></span>`;
+        return `<span class="enemy-batch" title="${title}" aria-label="${title}"><b class="enemy-token ${g.kind} ${hp.negative ? 'negative' : ''}">${label}</b><span class="batch-count">×${g.count}</span></span>`;
       })
       .join('');
     el('end-screen').hidden = !ended;

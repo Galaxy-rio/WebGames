@@ -3,7 +3,6 @@ import {
   applyArithmetic,
   fromNumber,
   numericValue,
-  realRoot,
   zero,
   type Fraction,
 } from './numbers.ts';
@@ -33,7 +32,7 @@ export const TOWERS = {
   multiply: {
     name: '乘号塔',
     sign: '×',
-    base: 2,
+    base: 0,
     cost: 24,
     color: '#c09aff',
     action: '乘以',
@@ -41,22 +40,14 @@ export const TOWERS = {
   divide: {
     name: '除号塔',
     sign: '÷',
-    base: 2,
+    base: 0,
     cost: 20,
     color: '#76baff',
     action: '除以',
   },
-  root: {
-    name: '根号塔',
-    sign: '√',
-    base: 2,
-    cost: 32,
-    color: '#ff9eaa',
-    action: '开方',
-  },
   modulus: {
     name: '模长塔',
-    sign: '|z|',
+    sign: '|x|',
     base: null,
     cost: 28,
     color: '#9de8ef',
@@ -68,11 +59,10 @@ export type Operator = keyof typeof TOWERS;
 export const OPERATORS = Object.keys(TOWERS) as Operator[];
 export const PRIORITY: Record<Operator, number> = {
   modulus: 0,
-  root: 1,
-  multiply: 2,
-  divide: 2,
-  add: 3,
-  subtract: 3,
+  multiply: 1,
+  divide: 1,
+  add: 2,
+  subtract: 2,
 };
 export type EnemyKind = 'normal' | 'elite';
 export interface Cell {
@@ -106,11 +96,10 @@ export function targetMinimum(
 ): Fraction | null {
   if (op === 'modulus') return zero;
   if (value === null) return null;
-  if (op === 'add' || op === 'subtract') return zero;
   const { numerator, denominator } =
     typeof value === 'number' ? fromNumber(value) : value;
-  if (op === 'root') return numerator < denominator ? null : zero;
   if (numerator === 0n) return null;
+  if (op === 'add' || op === 'subtract') return zero;
   const nSquared = numerator * numerator;
   const dSquared = denominator * denominator;
   return op === 'divide'
@@ -186,12 +175,7 @@ function influencePass(
       const op = towers[neighbor]!.op;
       const source = input[neighbor];
       if (op === 'modulus') result = absolute(result);
-      else if (source) {
-        result =
-          op === 'root'
-            ? (realRoot(result, source) ?? result)
-            : applyArithmetic(result, op, source);
-      }
+      else if (source) result = applyArithmetic(result, op, source);
     }
     return result;
   });

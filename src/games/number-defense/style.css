@@ -392,12 +392,6 @@ svg {
   color: #c5cbbf;
   font-size: 0.78rem;
 }
-.enemy-token.complex {
-  background: #80e9eb;
-  border-radius: 0;
-  clip-path: polygon(10% 0, 90% 0, 100% 50%, 90% 100%, 10% 100%, 0 50%);
-  padding-inline: 6px;
-}
 .field-legend {
   display: flex;
   align-items: center;

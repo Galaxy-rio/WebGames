@@ -57,6 +57,7 @@ export function applyArithmetic(
 ): Fraction {
   const { numerator: a, denominator: b } = target;
   const { numerator: c, denominator: d } = source;
+  // A zero-valued source skips its turn. A zero target can still receive a neighbor's value.
   if (c === 0n) return target;
   switch (op) {
     case 'add':
@@ -76,72 +77,6 @@ export function absolute(value: Fraction): Fraction {
     : value;
 }
 
-export function negate(value: Fraction): Fraction {
-  return { numerator: -value.numerator, denominator: value.denominator };
-}
-
-function exactIntegerRoot(value: bigint, degree: bigint): bigint | undefined {
-  if (value <= 1n || degree === 1n) return value;
-  const bits = BigInt(value.toString(2).length);
-  if (degree >= bits) return undefined;
-  let root = 1n << ((bits + degree - 1n) / degree);
-  for (;;) {
-    const next =
-      ((degree - 1n) * root + value / root ** (degree - 1n)) / degree;
-    if (next >= root) break;
-    root = next;
-  }
-  return root ** degree === value ? root : undefined;
-}
-
-// A tower keeps one real result. Its fractional degree is used in full here.
-export function realRoot(
-  value: Fraction,
-  index: Fraction,
-): Fraction | undefined {
-  if (index.numerator === 0n) return undefined;
-  const inverse = fraction(index.denominator, index.numerator);
-  if (value.numerator === 0n) return inverse.numerator > 0n ? zero : undefined;
-  if (value.numerator < 0n && inverse.denominator % 2n === 0n) return undefined;
-  const negative = value.numerator < 0n && inverse.numerator % 2n !== 0n;
-  const magnitude = absolute(value);
-  if (magnitude.numerator === magnitude.denominator)
-    return fraction(negative ? -1n : 1n);
-  const power = absolute(inverse).numerator;
-  const nr = exactIntegerRoot(magnitude.numerator, inverse.denominator);
-  const dr = exactIntegerRoot(magnitude.denominator, inverse.denominator);
-  // Materialize exact integer powers when they fit. The logarithmic path also
-  // handles irrational roots and large inputs without an intermediate Infinity.
-  if (
-    nr !== undefined &&
-    dr !== undefined &&
-    (power === 1n ||
-      power * BigInt(Math.max(nr.toString(2).length, dr.toString(2).length)) <=
-        16384n)
-  ) {
-    const a = nr ** power,
-      b = dr ** power;
-    const result = inverse.numerator > 0n ? fraction(a, b) : fraction(b, a);
-    return negative ? negate(result) : result;
-  }
-  const { mantissa, exponent } = scaledRatio(magnitude);
-  const log = (Math.log10(mantissa) + exponent) * numericValue(inverse);
-  if (!Number.isFinite(log)) return undefined;
-  const scale = Math.floor(log);
-  const coefficient = fromNumber(Number((10 ** (log - scale)).toPrecision(15)));
-  try {
-    const place = 10n ** BigInt(Math.abs(scale));
-    const result =
-      scale >= 0
-        ? fraction(coefficient.numerator * place, coefficient.denominator)
-        : fraction(coefficient.numerator, coefficient.denominator * place);
-    return negative ? negate(result) : result;
-  } catch (error) {
-    if (error instanceof RangeError) return undefined;
-    throw error;
-  }
-}
-
 export function fractionParts(value: Fraction): [string, string] {
   const sign = value.numerator < 0n ? '−' : '';
   const { numerator, denominator } = absolute(value);
@@ -158,13 +93,4 @@ export function fractionParts(value: Fraction): [string, string] {
       ? '.' + String(hundredths).padStart(2, '0').replace(/0$/, '')
       : '',
   ];
-}
-
-export function complexComponentLabel(value: Fraction): string {
-  const [whole, digits] = fractionParts(value);
-  if (value.numerator === 0n || digits || (whole !== '0' && whole !== '−0'))
-    return whole + digits;
-  const { mantissa, exponent } = scaledRatio(value);
-  const [coefficient, shift] = mantissa.toExponential(2).split('e');
-  return `${value.numerator < 0n ? '−' : ''}${Number(coefficient)}e${exponent + Number(shift)}`;
 }
