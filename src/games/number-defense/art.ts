@@ -24,6 +24,8 @@ const shells: Record<Operator, string> = {
   add: 'M-13-15H13Q16-15 16-12V11Q16 14 13 14H-13Q-16 14-16 11V-12Q-16-15-13-15Z',
   multiply: 'M0-18L16-9V8L0 17L-16 8V-9Z',
   divide: 'M0-17A17 17 0 1 1 0 17A17 17 0 1 1 0-17Z',
+  root: 'M0-18L18 0L0 18L-18 0Z',
+  modulus: 'M-12-15H12L18-7V7L12 15H-12L-18 7V-7Z',
 };
 const marks: Record<Operator, string> = {
   subtract: '<path d="M-8 0H8"/>',
@@ -31,6 +33,8 @@ const marks: Record<Operator, string> = {
   multiply: '<path d="M-6-6L6 6M6-6L-6 6"/>',
   divide:
     '<path d="M-8 0H8"/><g fill="currentColor" stroke="none"><circle cy="-7" r="2.55"/><circle cy="7" r="2.55"/></g>',
+  root: '<path d="M-10 0h4l3 6 5-13h8" stroke-width="3.6" stroke-linejoin="round"/>',
+  modulus: '<path d="M-9-7V7M9-7V7M-4-4H4L-4 4H4" stroke-width="2.8"/>',
 };
 
 export function svgNumber(
@@ -43,10 +47,10 @@ export function svgNumber(
   return `<text x="${x}" y="${y}" text-anchor="middle" fill="${fill}" font-family="Arial, sans-serif" font-weight="900" font-size="${size}">${parts[0]}<tspan font-size="${size * 0.66}">${parts[1]}</tspan></text>`;
 }
 
-function towerPiece(op: Operator, value?: number) {
-  const color = TOWERS[op].color;
+function towerPiece(op: Operator, value?: number | null, idle = false) {
+  const color = idle ? '#8e9597' : TOWERS[op].color;
   const shape = shells[op];
-  const label = value === undefined ? undefined : numberParts(value);
+  const label = value == null ? undefined : numberParts(value);
   const labelWidth = label
     ? Math.max(19, label[0].length * 8 + label[1].length * 5 + 6)
     : 0;
@@ -57,15 +61,15 @@ function towerPiece(op: Operator, value?: number) {
     ${label ? `<rect x="${-labelWidth / 2}" y="6.6" width="${labelWidth}" height="14.6" rx="3.1" fill="#171b1d" stroke="${color}" stroke-width="1.1"/>${svgNumber(label, 0, 18.3, 14)}` : ''}`;
 }
 
-export function towerIcon(op: Operator) {
-  return `<svg viewBox="-21 -21 42 44" fill="none" aria-hidden="true">${towerPiece(op)}</svg>`;
+export function towerIcon(op: Operator, idle = false) {
+  return `<svg viewBox="-21 -21 42 44" fill="none" aria-hidden="true">${towerPiece(op, undefined, idle)}</svg>`;
 }
 
 export function placedPieces(towers: readonly ResolvedTower[]) {
   return towers
     .map(
       (t) =>
-        `<g transform="${move(t)}"><title>${TOWERS[t.op].name} ${numberParts(t.value).join('')}</title>${towerPiece(t.op, t.value)}</g>`,
+        `<g transform="${move(t)}"><title>${TOWERS[t.op].name} ${numberParts(t.value).join('')}${t.targetMinimum === null ? '（停火）' : ''}</title>${towerPiece(t.op, t.value, t.targetMinimum === null)}</g>`,
     )
     .join('');
 }
@@ -163,13 +167,16 @@ export function fieldArtwork(level: Level) {
 
 export function fieldCursor(
   cell: Cell,
-  op: Operator,
+  op: Operator | undefined,
   ghost: boolean,
   invalid = false,
+  idle = false,
 ) {
+  if (!op)
+    return `<rect x="${cell.x * TILE + 2}" y="${cell.y * TILE + 2}" width="36" height="36" rx="4" fill="none" stroke="#e8e4b2" stroke-width="2" stroke-dasharray="4 3"/>`;
   if (invalid)
     return `<g transform="${move(cell)}" fill="none" stroke="#ff897d" stroke-width="2"><rect x="-18" y="-18" width="36" height="36" rx="4"/><path d="m-5-5 10 10m0-10-10 10"/></g>`;
-  const color = TOWERS[op].color;
+  const color = idle ? '#939b9e' : TOWERS[op].color;
   const r = RANGE * TILE;
   let neighbors = '';
   for (let dx = -1; dx <= 1; dx++)
@@ -184,19 +191,69 @@ export function fieldCursor(
 }
 
 export function enemyPieces(enemies: readonly Enemy[]) {
+  const positions = new Map<string, number>();
+  const used = new Map<string, number>();
+  for (const enemy of enemies) {
+    const key = coord(enemy);
+    positions.set(key, (positions.get(key) ?? 0) + 1);
+  }
   return enemies
     .map((e) => {
-      const color = e.health.negative
-        ? '#a7aeff'
+      const key = coord(e);
+      const total = positions.get(key)!;
+      const slot = used.get(key) ?? 0;
+      used.set(key, slot + 1);
+      const angle = (2 * Math.PI * slot) / total;
+      const offset =
+        total > 1
+          ? `translate(${13 * Math.cos(angle)} ${13 * Math.sin(angle)}) scale(.77)`
+          : '';
+      const complex = e.health.complex;
+      const color = complex
+        ? '#80e9eb'
+        : e.health.negative
+          ? '#a7aeff'
+          : e.kind === 'elite'
+            ? '#eb9be7'
+            : '#ff9276';
+      const body = complex
+        ? '<path d="M0-19L20 0L0 19L-20 0Z"/><path d="M-12-1l11-11m2 24L12 1" fill="none" stroke-width="1.3"/>'
         : e.kind === 'elite'
-          ? '#eb9be7'
-          : '#ff9276';
-      const body =
-        e.kind === 'elite'
           ? '<path d="M-17-10L0-18L17-10V9L0 18L-17 9Z"/><path d="M-12-7L0-13L12-7V6L0 13L-12 6Z" fill="none" stroke-width="1" opacity=".58"/>'
           : '<circle r="15.6"/><path d="M-11-5q3-8 12-7" stroke-width="2" fill="none" opacity=".6"/>';
       const digits = e.label[0].length + e.label[1].length * 0.6;
-      return `<g transform="${move(e)}"><ellipse cy="10" rx="16" ry="9" opacity=".35"/><g fill="${color}" stroke="${ink}" stroke-width="2.9">${body}</g>${svgNumber(e.label, 0, 5, Math.min(16, 43 / digits), ink)}</g>`;
+      const size = Math.min(16, 43 / digits);
+      const text = complex
+        ? svgNumber(
+            [
+              e.label[0].replace(
+                /(\.\d+)/g,
+                `<tspan font-size="${size * 0.66}">$1</tspan>`,
+              ),
+              '',
+            ],
+            0,
+            5,
+            size,
+            ink,
+          )
+        : svgNumber(e.label, 0, 5, size, ink);
+      const count = e.roots ? (e.roots.end - e.roots.start).toString() : '';
+      const badge = count
+        ? svgNumber(
+            [
+              '×' +
+                (count.length > 4
+                  ? count[0] + 'e' + (count.length - 1)
+                  : count),
+              '',
+            ],
+            0,
+            -16,
+            11,
+          )
+        : '';
+      return `<g transform="${move(e)}"><title>${complex ? '复数' : e.kind === 'elite' ? '精英' : '普通'} ${e.label.join('')}${count ? ' ×' + count : ''}</title><g transform="${offset}"><ellipse cy="10" rx="16" ry="9" opacity=".35"/><g fill="${color}" stroke="${ink}" stroke-width="2.9">${body}</g>${text}${badge}</g></g>`;
     })
     .join('');
 }

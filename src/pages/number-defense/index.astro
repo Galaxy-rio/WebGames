@@ -13,7 +13,6 @@ import {
   FIELD_HEIGHT,
   FIELD_WIDTH,
   fieldArtwork,
-  fieldCursor,
   mapPreview,
   placedPieces,
   towerIcon,
@@ -59,7 +58,7 @@ const metrics = [
     <meta name="theme-color" content="#bed960" />
     <meta
       name="description"
-      content="用加减乘除搭起防线，让沿路入侵的数字收敛到零。"
+      content="用六种运算塔搭起防线，让实数和复数敌人的血量收敛到零。"
     />
     <link
       rel="icon"
@@ -148,16 +147,36 @@ const metrics = [
                 viewBox={`0 0 ${FIELD_WIDTH} ${FIELD_HEIGHT}`}
                 tabindex="0"
                 role="application"
-                aria-label="塔防战场，24 列 16 行。方向键选择格子，回车建塔或查看，数字键 1 至 4 选择塔。"
+                aria-label="塔防战场，24 列 16 行。方向键选择格子，回车建塔或查看，数字键 1 至 6 选择塔。"
               >
                 <g id="terrain" set:html={fieldArtwork(first)} />
-                <g
-                  id="cursor"
-                  set:html={fieldCursor(initial[0]!, initial[0]!.op, false)}
-                />
+                <g id="cursor"></g>
                 <g id="turrets" set:html={placedPieces(initial)} />
                 <g id="enemies"></g><g id="effects" pointer-events="none"></g>
               </svg>
+              <div
+                id="tower-menu"
+                class="tower-menu"
+                role="group"
+                aria-label="防御塔操作"
+                hidden
+              >
+                <button id="sell" type="button" aria-label="拆除防御塔">
+                  <span id="sell-label" class="refund"></span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    width="22"
+                    height="22"
+                    fill="none"
+                    aria-hidden="true"
+                    ><path
+                      d="m6 6 12 12M18 6 6 18"
+                      stroke="currentColor"
+                      stroke-width="4"
+                      stroke-linecap="square"></path></svg
+                  >
+                </button>
+              </div>
               <div id="notice" class="notice" role="status" hidden></div>
               <div id="end-screen" class="end-screen" hidden>
                 <div class="end-card">
@@ -252,7 +271,7 @@ const metrics = [
           <section class="shop panel">
             <div class="strip violet">
               <h2><HudIcon name="tools" size={17} />运算塔</h2><span
-                class="strip-meta">1 — 4</span
+                class="strip-meta">1 — 6</span
               >
             </div>
             <div class="shop-grid" role="group" aria-label="选择要建造的运算塔">
@@ -262,8 +281,12 @@ const metrics = [
                     data-op={op}
                     class="tower-card"
                     style={`--tower:${TOWERS[op].color}`}
-                    aria-pressed={i === 0}
-                    title={`基础运算 ${TOWERS[op].sign} ${TOWERS[op].base}`}
+                    aria-pressed="false"
+                    title={
+                      op === 'modulus'
+                        ? '取目标的模长 |z|'
+                        : `基础运算 ${TOWERS[op].sign} ${TOWERS[op].base}`
+                    }
                     aria-label={`${TOWERS[op].name}，${TOWERS[op].cost} 部署点，快捷键 ${i + 1}`}
                   >
                     <>
@@ -283,17 +306,27 @@ const metrics = [
                 ))
               }
             </div>
-            <p class="shop-note">选塔后点击空地建造，点击已建塔查看数值。</p>
+            <p class="shop-note">
+              选塔后点击空地建造。再点同一张塔卡可放下，点场上的塔可查看或拆除。
+            </p>
           </section>
 
           <section class="inspector panel">
             <div class="strip aqua">
               <h2><HudIcon name="circuit" size={19} />运算详情</h2><span
                 id="inspect-cell"
-                class="strip-meta">G06</span
+                class="strip-meta">未选中</span
               >
             </div>
-            <div class="inspect-body">
+            <p id="inspect-empty" class="inspect-empty">
+              <img
+                src="/images/number-defense-pointer.svg"
+                width="24"
+                height="24"
+                alt=""
+              />点选塔卡或场上的塔，查看运算详情。
+            </p>
+            <div id="inspect-body" class="inspect-body" hidden>
               <div class="inspect-main">
                 <span id="inspect-icon" set:html={towerIcon('subtract')} />
                 <div>
@@ -302,11 +335,15 @@ const metrics = [
                   </p>
                   <p id="target-threshold" hidden></p>
                 </div>
-                <div class="readout">
+                <div id="inspect-readout" class="readout">
                   <small>当前数值</small><strong id="inspect-value">1</strong>
                 </div>
               </div>
-              <div class="calculation" aria-label="两次快照结算">
+              <div
+                id="inspect-calculation"
+                class="calculation"
+                aria-label="两次快照结算"
+              >
                 <div><small>基础</small><b id="base-value">1</b></div><i
                   aria-hidden="true">›</i
                 >
@@ -316,13 +353,7 @@ const metrics = [
                 <div><small>斜邻结算</small><b id="final-value">1</b></div>
               </div>
               <div class="inspect-footer">
-                <span>半径 <b>4</b> 格 · 作用 <b>8</b> 格</span><button
-                  id="sell"
-                  class="sell-btn"
-                  ><HudIcon name="recycle" size={15} /><span id="sell-label"
-                    >回收 +12</span
-                  ></button
-                >
+                <span>半径 <b>4</b> 格 · 作用 <b>8</b> 格</span>
               </div>
             </div>
           </section>
@@ -342,16 +373,22 @@ const metrics = [
       </div>
       <div class="help-content">
         <h3>让数字向零收敛</h3><p>
-          在道路旁部署运算塔，保护绿色核心。消灭敌人获得部署点，波次之间可以继续布防。回收防御塔会返还全部造价。
+          每关从空场和 5000
+          部署点开始。点塔卡后在道路旁建造，再点同一张塔卡放下。点击已建塔，塔上方的叉号可拆除并返还标示的全部造价。
         </p>
-        <h3>四种运算</h3><div class="help-towers">
+        <h3>六种运算</h3><div class="help-towers">
           {
             OPERATORS.map((op) => (
               <div>
                 <>
                   <span set:html={towerIcon(op)} />
                   <p>
-                    <b>{TOWERS[op].name}</b>让目标{TOWERS[op].action}塔的数值。
+                    <b>{TOWERS[op].name}</b>
+                    {op === 'modulus'
+                      ? '取目标的模长 |z|。'
+                      : op === 'root'
+                        ? '按整数次数开根，分出全部根。'
+                        : `让目标${TOWERS[op].action}塔的数值。`}
                   </p>
                 </>
               </div>
@@ -362,11 +399,10 @@ const metrics = [
           每座塔占一格，攻击半径为四格，也会影响周围八格的塔。加号和乘号同样会攻击敌人，可能让敌人的数值增大。
         </p>
         <h3>相邻塔如何结算</h3><p>
-          先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再用这份快照计算斜角四邻。每轮先乘除，后加减，小数参与下一轮。
+          先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再计算斜角四邻。每轮依次取模长、开根、乘除、加减。对相邻塔开根时使用完整次数，取一个实数根。例如正数开平方取正根，负数开平方则跳过这一次运算。
         </p>
         <p>
-          塔间联动和命中敌人都使用完整数值。加号塔为负值时会加上负数。乘除塔的数值恰好为
-          0 时停火，同时跳过它对相邻塔的作用。
+          模长塔自身没有数值，对相邻塔取绝对值。数值为零的乘除塔停止攻击与联动。灰色塔身表示停火，重新布阵可以使它恢复。
         </p>
         <h3>乘除塔何时开火</h3><p>
           除号塔要求目标血量的绝对值至少为除数的平方，乘号塔要求至少为乘数倒数的平方。两者都取塔联动后的最终数值。例如
@@ -374,7 +410,16 @@ const metrics = [
           时，这两座塔就会跳过它。
         </p>
         <p>
-          每座塔开火时，从射程内符合条件的敌人中选择离核心路程最短的一个。同时开火时先乘除、后加减，同一优先级按地图从上到下、从左到右的顺序命中。
+          每座塔每秒可攻击一次，优先选择射程内符合条件且离核心路程最短的敌人。同时开火时依次结算模长、根号、乘除、加减，同级按地图从上到下、从左到右的顺序命中。
+        </p>
+        <h3>根号与复数</h3><p>
+          根号塔基础次数为 2。攻击只取次数的整数部分，低于 1 时停火。开 n
+          次根会在原位分成 n 个敌人，保留小数和复数根。9 的平方根是 3、−3，16
+          的四次根是 2、2i、−2、−2i。负实根成为精英，其余根继承原敌人的身份。
+        </p><p>
+          青色菱形敌人带有虚部，以双倍速度移动。加减改变实部，乘除同时缩放实部和虚部。模长塔会把
+          3+4i 化为 5，恢复正常移速。大量同位置的复数根用 ×数量
+          显示，每次攻击只作用于其中一个。
         </p>
         <h3>普通与精英</h3><p>
           圆形普通敌人的血量低于 1
@@ -383,7 +428,7 @@ const metrics = [
           点耐久，精英扣 2 点。
         </p>
         <p class="keys">
-          <kbd>1–4</kbd>选塔 <kbd>方向键</kbd>选格 <kbd>Enter</kbd>建造或查看 <kbd
+          <kbd>1–6</kbd>选塔 <kbd>方向键</kbd>选格 <kbd>Enter</kbd>建造或查看 <kbd
             >空格</kbd
           >开始或暂停
         </p>

@@ -3,6 +3,7 @@ import {
   Health,
   inBounds,
   promotesToElite,
+  PRIORITY,
   RANGE,
   resolveTowers,
   TOWERS,
@@ -13,9 +14,10 @@ import {
   type Tower,
 } from './rules.ts';
 import type { EnemyGroup, Level } from './levels.ts';
+import type { RootFamily } from './health.ts';
 
-export const STEP = 1 / 30;
-const COOLDOWN = 0.95;
+const TICKS_PER_SECOND = 30;
+export const STEP = 1 / TICKS_PER_SECOND;
 export type Phase = 'build' | 'running' | 'paused' | 'won' | 'lost';
 export interface Enemy extends Cell {
   kind: EnemyKind;
@@ -24,6 +26,7 @@ export interface Enemy extends Cell {
   route: number;
   distance: number;
   remaining: number;
+  roots?: { family: RootFamily; start: bigint; end: bigint };
 }
 export interface Effect {
   from: Cell;
@@ -33,16 +36,9 @@ export interface Effect {
   age: number;
 }
 
-const firingPriority: Record<Operator, number> = {
-  multiply: 0,
-  divide: 0,
-  add: 1,
-  subtract: 1,
-};
 function prepareTowers(towers: readonly Tower[]) {
   return resolveTowers(towers).sort(
-    (a, b) =>
-      firingPriority[a.op] - firingPriority[b.op] || cellKey(a) - cellKey(b),
+    (a, b) => PRIORITY[a.op] - PRIORITY[b.op] || cellKey(a) - cellKey(b),
   );
 }
 
@@ -59,7 +55,7 @@ export class Battle {
   funds: number;
   private queue: EnemyGroup[] = [];
   private spawnIn = 0;
-  private cooldowns = new Map<number, number>();
+  private cooldownTicks = new Map<number, number>();
 
   constructor(level: Level) {
     this.level = level;
@@ -95,7 +91,7 @@ export class Battle {
     if (!tower || this.phase === 'won' || this.phase === 'lost') return false;
     this.funds += TOWERS[tower.op].cost;
     this.towers = prepareTowers(this.towers.filter((t) => t !== tower));
-    this.cooldowns.delete(cellKey(cell));
+    this.cooldownTicks.delete(cellKey(cell));
     return true;
   }
 
@@ -110,7 +106,7 @@ export class Battle {
     }
     this.wave++;
     this.spawnIn = 0;
-    this.cooldowns.clear();
+    this.cooldownTicks.clear();
     this.effects = [];
     this.phase = 'running';
     return true;
@@ -155,9 +151,9 @@ export class Battle {
 
   private shoot(tower: ResolvedTower) {
     const key = cellKey(tower);
-    const wait = (this.cooldowns.get(key) ?? 0) - STEP;
-    this.cooldowns.set(key, Math.max(0, wait));
-    if (wait > 0 || tower.targetMinimum === null) return;
+    const remainingTicks = Math.max(0, (this.cooldownTicks.get(key) ?? 0) - 1);
+    this.cooldownTicks.set(key, remainingTicks);
+    if (remainingTicks > 0 || tower.targetMinimum === null) return;
     let target: Enemy | undefined;
     for (const enemy of this.enemies) {
       const dx = tower.x - enemy.x;
@@ -170,7 +166,7 @@ export class Battle {
         target = enemy;
     }
     if (!target) return;
-    this.cooldowns.set(key, COOLDOWN);
+    this.cooldownTicks.set(key, TICKS_PER_SECOND);
     const to = { x: target.x, y: target.y };
     this.effects.push({
       from: tower,
@@ -179,12 +175,48 @@ export class Battle {
       type: 'shot',
       age: 0,
     });
+    const index = this.enemies.indexOf(target);
+    if (target.roots) {
+      const { family, start, end } = target.roots;
+      this.enemies.splice(
+        index + 1,
+        0,
+        this.rootEnemy(target, family, start + 1n, end),
+      );
+      target.roots = undefined;
+    }
     if (promotesToElite(tower.op, tower.operand)) target.kind = 'elite';
-    target.health.hit(tower.op, tower.operand);
+    const family = target.health.hit(tower.op, tower.operand);
+    if (family) {
+      const children: Enemy[] = [];
+      for (const { start, end } of family.ranges()) {
+        const child = this.rootEnemy(target, family, start, end);
+        if (child.health.defeated(child.kind)) this.defeat(child.kind, to);
+        else children.push(child);
+      }
+      this.enemies.splice(index, 1, ...children);
+      return;
+    }
     if (target.health.defeated(target.kind)) {
-      this.enemies.splice(this.enemies.indexOf(target), 1);
+      this.enemies.splice(index, 1);
       this.defeat(target.kind, to);
     } else target.label = target.health.parts();
+  }
+
+  private rootEnemy(
+    parent: Enemy,
+    family: RootFamily,
+    start: bigint,
+    end: bigint,
+  ): Enemy {
+    const health = family.at(start);
+    return {
+      ...parent,
+      kind: health.negative ? 'elite' : parent.kind,
+      health,
+      label: health.parts(),
+      roots: end - start > 1n ? { family, start, end } : undefined,
+    };
   }
 
   tick() {
@@ -202,11 +234,15 @@ export class Battle {
     for (const tower of this.towers) this.shoot(tower);
     for (const enemy of this.enemies) {
       const path = this.level.paths[enemy.route]!;
-      enemy.distance += wave.speed * STEP;
+      enemy.distance += wave.speed * STEP * (enemy.health.complex ? 2 : 1);
       enemy.remaining = path.length - 1 - enemy.distance;
       if (enemy.remaining <= 0) {
         const to = path[path.length - 1]!;
-        this.lives = Math.max(0, this.lives - (enemy.kind === 'elite' ? 2 : 1));
+        const count = enemy.roots ? enemy.roots.end - enemy.roots.start : 1n;
+        this.lives = Math.max(
+          0,
+          this.lives - Number(count) * (enemy.kind === 'elite' ? 2 : 1),
+        );
         this.effects.push({
           from: to,
           to,

@@ -4,9 +4,11 @@ import { Battle, STEP, type Phase } from './engine';
 import { LEVELS } from './levels';
 import {
   COLS,
+  Health,
   ROWS,
   OPERATORS,
   TOWERS,
+  cellKey,
   minimumLabel,
   numberParts,
   promotesToElite,
@@ -36,7 +38,7 @@ const el = <T extends Element = HTMLElement>(id: string) =>
 const sameCell = (a?: Cell, b?: Cell) => a?.x === b?.x && a?.y === b?.y;
 const address = (cell: Cell) =>
   String.fromCharCode(65 + cell.y) + String(cell.x + 1).padStart(2, '0');
-const numberHTML = (n: number) => {
+const numberHTML = (n: number | null) => {
   const [whole, fraction] = numberParts(n);
   return whole + (fraction ? `<span class="fraction">${fraction}</span>` : '');
 };
@@ -49,7 +51,7 @@ function setText(id: string, value: string | number) {
 export function startDefense() {
   let levelIndex = 0;
   let battle: Battle;
-  let op: Operator;
+  let op: Operator | undefined;
   let selected: Cell | undefined;
   let hover: Cell | undefined;
   let keyboardCell: Cell;
@@ -83,18 +85,23 @@ export function startDefense() {
   }
 
   function paintCursor() {
-    const cell = hover ?? selected;
+    const cell = op ? (hover ?? selected) : (selected ?? hover);
     const layer = el<SVGGElement>('cursor');
     if (!cell || battle.phase === 'won' || battle.phase === 'lost') {
       layer.replaceChildren();
       return;
     }
     const tower = battle.towerAt(cell);
+    if (!tower && !op && !field.matches(':focus-visible')) {
+      layer.replaceChildren();
+      return;
+    }
     layer.innerHTML = fieldCursor(
       cell,
       tower?.op ?? op,
-      !tower,
-      !tower && !!battle.buildIssue(cell, op),
+      !tower && !!op,
+      !tower && !!op && !!battle.buildIssue(cell, op),
+      tower?.targetMinimum === null,
     );
   }
 
@@ -105,41 +112,75 @@ export function startDefense() {
       : effectPieces(battle.effects);
   }
 
+  function describeCell() {
+    const tower = battle.towerAt(keyboardCell);
+    let description = battle.road.has(cellKey(keyboardCell)) ? '道路' : '空地';
+    if (tower) description = TOWERS[tower.op].name;
+    else if (op)
+      description = battle.buildIssue(keyboardCell, op) || '可以建塔';
+    field.setAttribute(
+      'aria-label',
+      `塔防战场，${COLS} 列 ${ROWS} 行。${address(keyboardCell)}，${description}。方向键选格，回车建造或查看，数字键 1 至 6 选塔。`,
+    );
+  }
+
   function inspect() {
     const tower = selected && battle.towerAt(selected);
-    const kind = tower?.op ?? op,
-      def = TOWERS[kind];
-    const value = tower?.value ?? def.base;
+    const kind = tower?.op ?? op;
+    describeCell();
+    for (const card of cards)
+      card.setAttribute('aria-pressed', String(card.dataset.op === op));
+    field.dataset.mode = op ? 'build' : 'pointer';
+    const menu = el('tower-menu');
+    menu.hidden =
+      !tower || !!op || battle.phase === 'won' || battle.phase === 'lost';
+    if (tower && !menu.hidden) {
+      menu.style.setProperty('--tower-x', ((tower.x + 0.5) / COLS) * 100 + '%');
+      menu.style.setProperty('--tower-y', (tower.y / ROWS) * 100 + '%');
+      const definition = TOWERS[tower.op];
+      const refund = `拆除${definition.name}，返还 ${definition.cost} 部署点`;
+      setText('sell-label', '+' + definition.cost);
+      el('sell').setAttribute('aria-label', refund);
+      el('sell').title = refund;
+    }
+    el('inspect-empty').hidden = !!kind;
+    el('inspect-body').hidden = !kind;
+    setText('inspect-cell', tower ? address(tower) : op ? '待部署' : '未选中');
+    if (!kind) return;
+    const def = TOWERS[kind];
+    const value = tower ? tower.value : def.base;
     const minimum = tower ? tower.targetMinimum : targetMinimum(kind, def.base);
     const shown = numberParts(value).join('');
     const approximate = Number(shown.replace('−', '-')) !== value;
     const promotion = promotesToElite(kind, tower?.operand ?? def.base)
       ? '，普通敌人变为精英'
       : '';
-    setText('inspect-cell', tower ? address(tower) : '待部署');
-    el('inspect-icon').innerHTML = towerIcon(kind);
+    el('inspect-icon').innerHTML = towerIcon(kind, minimum === null);
     setText('inspect-name', def.name);
-    setText(
-      'attack-description',
-      minimum === null
-        ? '攻击值为 0，停火中'
-        : `命中时${def.action}${approximate ? '约 ' : ' '}${shown}${promotion}`,
-    );
+    let action = `命中时${def.action}${approximate ? '约 ' : ' '}${shown}${promotion}`;
+    if (kind === 'modulus') action = '将目标化为非负实数 |z|';
+    else if (kind === 'root') {
+      const degree = tower?.operand
+        ? tower.operand.numerator / tower.operand.denominator
+        : BigInt(Math.trunc(def.base!));
+      action =
+        minimum === null
+          ? '次数小于 1，停火中'
+          : `开 ${degree} 次根，产生 ${degree} 个根`;
+    } else if (minimum === null) action = '攻击值为 0，停火中';
+    setText('attack-description', action);
     const threshold =
       minimum && minimum.numerator > 0n
         ? `目标血量绝对值 ≥ ${minimumLabel(minimum)}`
         : '';
     setText('target-threshold', threshold);
     el('target-threshold').hidden = !threshold;
+    el('inspect-readout').hidden = kind === 'modulus';
+    el('inspect-calculation').hidden = kind === 'modulus';
     el('inspect-value').innerHTML = numberHTML(value);
     el('base-value').innerHTML = numberHTML(tower?.base ?? def.base);
     el('side-value').innerHTML = numberHTML(tower?.side ?? def.base);
     el('final-value').innerHTML = numberHTML(value);
-    el('sell').hidden =
-      !tower || battle.phase === 'lost' || battle.phase === 'won';
-    setText('sell-label', '回收 +' + def.cost);
-    for (const card of cards)
-      card.setAttribute('aria-pressed', String(card.dataset.op === op));
   }
 
   function stats() {
@@ -179,14 +220,15 @@ export function startDefense() {
       battle.level.waves[p === 'build' ? nextWave - 1 : battle.wave - 1]!;
     el('incoming').innerHTML = wave.groups
       .map((g) => {
-        const title =
-          (g.kind === 'elite' ? '精英' : '普通') +
-          '，数值 ' +
-          g.hp +
-          '，共 ' +
-          g.count +
-          ' 个';
-        return `<span class="enemy-batch" title="${title}" aria-label="${title}"><b class="enemy-token ${g.kind} ${g.hp < 0 ? 'negative' : ''}">${String(g.hp).replace('-', '−')}</b><span class="batch-count">×${g.count}</span></span>`;
+        const hp = new Health(g.hp);
+        const label = hp.parts().join('');
+        const type = hp.complex
+          ? '复数 · 双倍移速'
+          : g.kind === 'elite'
+            ? '精英'
+            : '普通';
+        const title = `${type}，数值 ${label}，共 ${g.count} 个`;
+        return `<span class="enemy-batch" title="${title}" aria-label="${title}"><b class="enemy-token ${hp.complex ? 'complex' : g.kind} ${hp.negative ? 'negative' : ''}">${label}</b><span class="batch-count">×${g.count}</span></span>`;
       })
       .join('');
     el('end-screen').hidden = !ended;
@@ -241,14 +283,10 @@ export function startDefense() {
     stopClock();
     levelIndex = index;
     battle = new Battle(LEVELS[index]!);
-    const first = battle.level.towers[0];
-    const featured =
-      battle.towers.find((t) => t.op === 'add' && t.value < 0) ??
-      (first && battle.towerAt(first));
-    selected = featured;
-    op = featured?.op ?? 'subtract';
+    selected = undefined;
+    op = undefined;
     hover = undefined;
-    keyboardCell = selected ?? { x: 0, y: 0 };
+    keyboardCell = { x: 0, y: 0 };
     changed = false;
     lastFunds = -1;
     clearTimeout(noticeTimer);
@@ -300,7 +338,7 @@ export function startDefense() {
   }
 
   function chooseTower(kind: Operator) {
-    op = kind;
+    op = op === kind ? undefined : kind;
     selected = undefined;
     hover = undefined;
     inspect();
@@ -313,20 +351,23 @@ export function startDefense() {
     hover = undefined;
     keyboardCell = cell;
     const tower = battle.towerAt(cell);
-    if (tower) op = tower.op;
-    else {
+    if (tower) {
+      op = undefined;
+      selected = cell;
+    } else if (op) {
       const issue = battle.buildIssue(cell, op);
       if (issue) {
         notice(issue);
+        describeCell();
         paintCursor();
         return;
       }
       battle.place(cell, op);
+      selected = cell;
       changed = true;
       el<SVGGElement>('turrets').innerHTML = placedPieces(battle.towers);
       stats();
-    }
-    selected = cell;
+    } else selected = undefined;
     inspect();
     paintCursor();
     sound('tap');
@@ -416,6 +457,7 @@ export function startDefense() {
     inspect();
     paintCursor();
     stats();
+    field.focus({ preventScroll: true });
     sound('tap');
   });
   el('wave-action').addEventListener('click', waveAction);
@@ -460,13 +502,22 @@ export function startDefense() {
   });
   document.addEventListener('keydown', (e) => {
     if (help.open || confirm.open || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === 'Space') {
+    if (e.key === 'Escape') {
+      op = undefined;
+      selected = undefined;
+      hover = undefined;
+      inspect();
+      paintCursor();
+      return;
+    }
+    if (e.code === 'Space' && document.activeElement !== el('sell')) {
       e.preventDefault();
       if (!e.repeat) waveAction();
       return;
     }
-    if (['1', '2', '3', '4'].includes(e.key)) {
-      chooseTower(OPERATORS[Number(e.key) - 1]!);
+    const shortcut = /^\d$/.test(e.key) && OPERATORS[Number(e.key) - 1];
+    if (shortcut) {
+      if (!e.repeat) chooseTower(shortcut);
       return;
     }
     if (document.activeElement !== field) return;
@@ -490,10 +541,7 @@ export function startDefense() {
     };
     hover = keyboardCell;
     paintCursor();
-    field.setAttribute(
-      'aria-label',
-      `${address(hover)}，${battle.towerAt(hover) ? TOWERS[battle.towerAt(hover)!.op].name : battle.buildIssue(hover, op) || '可以建塔'}。回车建造或查看。`,
-    );
+    describeCell();
   });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden && battle.phase === 'running') {

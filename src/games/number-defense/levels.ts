@@ -1,16 +1,9 @@
-import {
-  COLS,
-  ROWS,
-  TOWERS,
-  type Cell,
-  type EnemyKind,
-  type Operator,
-  type Tower,
-} from './rules.ts';
+import { COLS, ROWS, type Cell, type EnemyKind, type Tower } from './rules.ts';
+import type { HealthSeed } from './health.ts';
 
 export interface EnemyGroup {
   kind: EnemyKind;
-  hp: number;
+  hp: HealthSeed;
   count: number;
   route: number;
 }
@@ -46,14 +39,8 @@ function path(...points: [number, number][]): Cell[] {
   return cells;
 }
 
-const tower = (
-  op: Operator,
-  x: number,
-  y: number,
-  base: number = TOWERS[op].base,
-): Tower => ({ op, x, y, base });
 const group = (
-  hp: number,
+  hp: HealthSeed,
   count: number,
   kind: EnemyKind = 'normal',
   route = 0,
@@ -64,7 +51,7 @@ export const LEVELS: Level[] = [
     name: '折线前哨',
     focus: '单线防守',
     hint: '在弯道内侧建塔，可以多攻击几次。',
-    funds: 60,
+    funds: 5000,
     lives: 6,
     paths: [
       path(
@@ -78,11 +65,7 @@ export const LEVELS: Level[] = [
         [COLS - 1, 12],
       ),
     ],
-    towers: [
-      tower('subtract', 5, 6),
-      tower('divide', 11, 7),
-      tower('add', 10, 8),
-    ],
+    towers: [],
     waves: [
       { groups: [group(8, 4), group(12, 3)], interval: 1.5, speed: 1.9 },
       { groups: [group(24, 5), group(36, 4)], interval: 1.25, speed: 2.1 },
@@ -92,8 +75,8 @@ export const LEVELS: Level[] = [
   {
     name: '负数回廊',
     focus: '精英校准',
-    hint: '初始六塔阵中，上排中间的加号塔每次命中会减去 29/7（约 4.14）。除法先缩小大数，正数用减法收尾，负数用加法收尾。',
-    funds: 70,
+    hint: '除法先缩小大数，正数用减法收尾，负数用加法收尾。',
+    funds: 5000,
     lives: 6,
     paths: [
       path(
@@ -107,14 +90,7 @@ export const LEVELS: Level[] = [
         [22, ROWS - 1],
       ),
     ],
-    towers: [
-      tower('add', 4, 7),
-      tower('add', 5, 7),
-      tower('multiply', 6, 7),
-      tower('subtract', 4, 8),
-      tower('add', 5, 8, 3),
-      tower('divide', 6, 8),
-    ],
+    towers: [],
     waves: [
       {
         groups: [group(7, 3, 'elite'), group(-9, 3, 'elite')],
@@ -135,9 +111,9 @@ export const LEVELS: Level[] = [
   },
   {
     name: '双线汇流',
-    focus: '双入口协防',
-    hint: '两条路线共用后半段。在汇合处布置最后一道防线。',
-    funds: 84,
+    focus: '复数与双入口',
+    hint: '复数敌人移速翻倍。试试在入口放一座模长塔，把 3+4i 变成 5，再用减号塔收尾。',
+    funds: 5000,
     lives: 8,
     paths: [
       path(
@@ -161,19 +137,23 @@ export const LEVELS: Level[] = [
         [23, 5],
       ),
     ],
-    towers: [
-      tower('subtract', 5, 5),
-      tower('divide', 5, 10),
-      tower('subtract', 14, 8),
-    ],
+    towers: [],
     waves: [
       {
-        groups: [group(14, 5), group(18, 5, 'normal', 1)],
+        groups: [
+          group(14, 5),
+          group(18, 5, 'normal', 1),
+          group({ real: 3, imaginary: 4 }, 2, 'normal', 1),
+        ],
         interval: 0.85,
         speed: 1.95,
       },
       {
-        groups: [group(32, 6), group(-16, 5, 'elite', 1)],
+        groups: [
+          group(32, 6),
+          group(-16, 5, 'elite', 1),
+          group({ real: 5, imaginary: -12 }, 3),
+        ],
         interval: 0.85,
         speed: 2.1,
       },
