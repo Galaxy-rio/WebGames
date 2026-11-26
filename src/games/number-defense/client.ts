@@ -7,7 +7,10 @@ import {
   ROWS,
   OPERATORS,
   TOWERS,
+  minimumLabel,
   numberParts,
+  promotesToElite,
+  targetMinimum,
   type Cell,
   type Operator,
 } from './rules';
@@ -107,17 +110,27 @@ export function startDefense() {
     const kind = tower?.op ?? op,
       def = TOWERS[kind];
     const value = tower?.value ?? def.base;
-    const attack = Math.trunc(value);
-    const idle = !attack && (kind === 'divide' || kind === 'multiply');
+    const minimum = tower ? tower.targetMinimum : targetMinimum(kind, def.base);
+    const shown = numberParts(value).join('');
+    const approximate = Number(shown.replace('−', '-')) !== value;
+    const promotion = promotesToElite(kind, tower?.operand ?? def.base)
+      ? '，普通敌人变为精英'
+      : '';
     setText('inspect-cell', tower ? address(tower) : '待部署');
     el('inspect-icon').innerHTML = towerIcon(kind);
     setText('inspect-name', def.name);
     setText(
       'attack-description',
-      idle
+      minimum === null
         ? '攻击值为 0，停火中'
-        : '命中时' + def.action + ' ' + (attack < 0 ? '−' + -attack : attack),
+        : `命中时${def.action}${approximate ? '约 ' : ' '}${shown}${promotion}`,
     );
+    const threshold =
+      minimum && minimum.numerator > 0n
+        ? `目标血量绝对值 ≥ ${minimumLabel(minimum)}`
+        : '';
+    setText('target-threshold', threshold);
+    el('target-threshold').hidden = !threshold;
     el('inspect-value').innerHTML = numberHTML(value);
     el('base-value').innerHTML = numberHTML(tower?.base ?? def.base);
     el('side-value').innerHTML = numberHTML(tower?.side ?? def.base);

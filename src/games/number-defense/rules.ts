@@ -51,6 +51,106 @@ export interface Tower extends Cell {
 export interface ResolvedTower extends Tower {
   side: number;
   value: number;
+  /** Exact second-pass result used for hits, including repeating fractions. */
+  operand: Fraction;
+  /** Minimum absolute HP a target needs. A null minimum means the tower is idle. */
+  targetMinimum: Fraction | null;
+}
+
+interface Fraction {
+  readonly numerator: bigint;
+  readonly denominator: bigint;
+}
+
+const zero: Fraction = { numerator: 0n, denominator: 1n };
+
+function fraction(numerator: bigint, denominator = 1n): Fraction {
+  if (denominator === 0n)
+    throw new RangeError('A fraction needs a nonzero denominator.');
+  if (!numerator) return zero;
+  if (denominator < 0n) {
+    numerator = -numerator;
+    denominator = -denominator;
+  }
+  let a = numerator < 0n ? -numerator : numerator;
+  let b = denominator;
+  while (b !== 0n) [a, b] = [b, a % b];
+  return { numerator: numerator / a, denominator: denominator / a };
+}
+
+function fromNumber(value: number): Fraction {
+  if (Number.isSafeInteger(value)) return fraction(BigInt(value));
+  if (!Number.isFinite(value))
+    throw new RangeError('Game values must be finite.');
+  const [decimal, exponent = '0'] = Math.abs(value).toString().split('e');
+  const [whole, digits = ''] = decimal!.split('.');
+  const shift = Number(exponent) - digits.length;
+  const numerator = BigInt(whole + digits) * (value < 0 ? -1n : 1n);
+  return shift > 0
+    ? fraction(numerator * 10n ** BigInt(shift))
+    : fraction(numerator, 10n ** BigInt(-shift));
+}
+
+function numericValue(value: Fraction) {
+  return Number(value.numerator) / Number(value.denominator);
+}
+
+export function promotesToElite(op: Operator, value: number | Fraction) {
+  return (
+    (op === 'multiply' || op === 'divide') &&
+    (typeof value === 'number' ? value < 0 : value.numerator < 0n)
+  );
+}
+
+export function targetMinimum(
+  op: Operator,
+  value: number | Fraction,
+): Fraction | null {
+  if (op === 'add' || op === 'subtract') return zero;
+  const { numerator, denominator } =
+    typeof value === 'number' ? fromNumber(value) : value;
+  if (numerator === 0n) return null;
+  const nSquared = numerator * numerator;
+  const dSquared = denominator * denominator;
+  return op === 'divide'
+    ? { numerator: nSquared, denominator: dSquared }
+    : { numerator: dSquared, denominator: nSquared };
+}
+
+// Show a short exact decimal when possible, and an exact fraction otherwise.
+export function minimumLabel({ numerator, denominator }: Fraction): string {
+  const whole = numerator / denominator;
+  let rest = numerator % denominator;
+  let digits = '';
+  while (rest !== 0n && digits.length < 4) {
+    rest *= 10n;
+    digits += String(rest / denominator);
+    rest %= denominator;
+  }
+  if (rest !== 0n) return `${numerator}/${denominator}`;
+  return digits ? `${whole}.${digits}` : String(whole);
+}
+
+// Tower influence and enemy hits use the same arithmetic. A zero-valued
+// source cannot act, including when the operator is multiplication or division.
+function applyOperator(
+  target: Fraction,
+  op: Operator,
+  source: Fraction,
+): Fraction {
+  const { numerator: a, denominator: b } = target;
+  const { numerator: c, denominator: d } = source;
+  if (c === 0n) return target;
+  switch (op) {
+    case 'add':
+      return fraction(a * d + b * c, b * d);
+    case 'subtract':
+      return fraction(a * d - b * c, b * d);
+    case 'multiply':
+      return fraction(a * c, b * d);
+    case 'divide':
+      return fraction(a * d, b * c);
+  }
 }
 
 export function cellKey({ x, y }: Cell) {
@@ -83,14 +183,13 @@ const corners = [
 // Each pass reads only the completed input snapshot, including its fractions.
 function influencePass(
   towers: readonly Tower[],
-  input: readonly number[],
+  input: readonly Fraction[],
   offsets: typeof sides | typeof corners,
 ) {
   const byCell = new Map(towers.map((tower, i) => [cellKey(tower), i]));
   return towers.map((tower, i) => {
-    let numerator = input[i]!;
-    let denominator = 1;
-    let addition = 0;
+    let scaled = input[i]!;
+    let addition = zero;
     for (const [dx, dy] of offsets) {
       const cell = { x: tower.x + dx, y: tower.y + dy };
       if (!inBounds(cell)) continue;
@@ -98,47 +197,35 @@ function influencePass(
       if (index === undefined) continue;
       const op = towers[index]!.op;
       const source = input[index]!;
-      if (source === 0) continue;
-      switch (op) {
-        case 'multiply':
-          numerator *= source;
-          break;
-        case 'divide':
-          denominator *= source;
-          break;
-        case 'add':
-          addition += source;
-          break;
-        case 'subtract':
-          addition -= source;
-          break;
-      }
+      if (op === 'add' || op === 'subtract')
+        addition = applyOperator(addition, op, source);
+      else scaled = applyOperator(scaled, op, source);
     }
-    // Divide only once. Evaluating 3 / 5 / 3 * 5 sequentially would
-    // produce 0.9999999999999999 and incorrectly disable an integer hit.
-    return (numerator + addition * denominator) / denominator;
+    return applyOperator(scaled, 'add', addition);
   });
 }
 
 export function resolveTowers(towers: readonly Tower[]): ResolvedTower[] {
   const side = influencePass(
     towers,
-    towers.map((tower) => tower.base),
+    towers.map((tower) => fromNumber(tower.base)),
     sides,
   );
   const final = influencePass(towers, side, corners);
   return towers.map((tower, i) => ({
     ...tower,
-    side: side[i]!,
-    value: final[i]!,
+    side: numericValue(side[i]!),
+    value: numericValue(final[i]!),
+    operand: final[i]!,
+    targetMinimum: targetMinimum(tower.op, final[i]!),
   }));
 }
 
-/** Split the displayed value without rounding a survivor across a defeat boundary. */
+/** Split a tower label into its large integer and smaller fractional text. */
 export function numberParts(value: number): [string, string] {
   const sign = value < 0 ? '−' : '';
   const absolute = Math.abs(value);
-  if (absolute >= 100000) {
+  if (absolute >= 100000 || (absolute > 0 && absolute < 0.01)) {
     const [mantissa, exponent] = absolute.toExponential(2).split('e');
     return [sign + mantissa![0], mantissa!.slice(1) + 'e' + Number(exponent)];
   }
@@ -150,70 +237,49 @@ export function numberParts(value: number): [string, string] {
   return [sign + whole, fraction];
 }
 
-// Integer hits on a rational HP can be represented exactly. Even repeated
-// multiplication beyond Number.MAX_VALUE can subsequently converge by division.
+// Use exact HP for the open defeat boundaries, independently of its display.
 export class Health {
-  private numerator: bigint;
-  private denominator = 1n;
+  private amount: Fraction;
 
   constructor(initial: number) {
-    if (Number.isInteger(initial)) {
-      this.numerator = BigInt(initial);
-      return;
-    }
-    if (!Number.isFinite(initial))
-      throw new RangeError('Enemy HP must be finite.');
-    const [decimal, exponent = '0'] = Math.abs(initial).toString().split('e');
-    const [whole, fraction = ''] = decimal!.split('.');
-    const shift = Number(exponent) - fraction.length;
-    this.numerator = BigInt(whole + fraction) * (initial < 0 ? -1n : 1n);
-    if (shift > 0) this.numerator *= 10n ** BigInt(shift);
-    else this.denominator = 10n ** BigInt(-shift);
+    this.amount = fromNumber(initial);
   }
 
-  hit(op: Operator, towerValue: number) {
-    const n = BigInt(Math.trunc(towerValue));
-    if (!n) return;
-    switch (op) {
-      case 'add':
-        this.numerator += n * this.denominator;
-        break;
-      case 'subtract':
-        this.numerator -= n * this.denominator;
-        break;
-      case 'multiply':
-        this.numerator *= n;
-        break;
-      case 'divide':
-        this.denominator *= n < 0n ? -n : n;
-        if (n < 0n) this.numerator = -this.numerator;
-        break;
-    }
+  hit(op: Operator, towerValue: number | Fraction) {
+    const source =
+      typeof towerValue === 'number' ? fromNumber(towerValue) : towerValue;
+    this.amount = applyOperator(this.amount, op, source);
   }
 
   get negative() {
-    return this.numerator < 0n;
+    return this.amount.numerator < 0n;
+  }
+
+  meetsMinimum(minimum: Fraction) {
+    if (minimum.numerator === 0n) return true;
+    const { numerator, denominator } = this.amount;
+    const magnitude = numerator < 0n ? -numerator : numerator;
+    return magnitude * minimum.denominator >= minimum.numerator * denominator;
   }
 
   defeated(kind: EnemyKind) {
+    const { numerator, denominator } = this.amount;
     return (
-      this.numerator < this.denominator &&
-      (kind === 'normal' || this.numerator > -this.denominator)
+      numerator < denominator && (kind === 'normal' || numerator > -denominator)
     );
   }
 
   parts(): [string, string] {
     const sign = this.negative ? '−' : '';
-    const absolute = this.negative ? -this.numerator : this.numerator;
-    const whole = (absolute / this.denominator).toString();
+    const { numerator, denominator } = this.amount;
+    const absolute = this.negative ? -numerator : numerator;
+    const whole = (absolute / denominator).toString();
     if (whole.length > 5)
       return [
         sign + whole[0],
         '.' + whole.slice(1, 3) + 'e' + (whole.length - 1),
       ];
-    const hundredths = Number(
-      ((absolute % this.denominator) * 100n) / this.denominator,
-    );
+    const hundredths = Number(((absolute % denominator) * 100n) / denominator);
     return [
       sign + whole,
       hundredths

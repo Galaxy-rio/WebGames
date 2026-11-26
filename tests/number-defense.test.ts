@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Battle } from '../src/games/number-defense/engine.ts';
+import { Battle, STEP } from '../src/games/number-defense/engine.ts';
 import { LEVELS, type Level } from '../src/games/number-defense/levels.ts';
 import {
   COLS,
@@ -8,8 +8,10 @@ import {
   Health,
   cellKey,
   inBounds,
+  minimumLabel,
   numberParts,
   resolveTowers,
+  type EnemyKind,
   type Operator,
   type Tower,
 } from '../src/games/number-defense/rules.ts';
@@ -28,8 +30,13 @@ test('the six-tower encounter reproduces both snapshots and preserves the sign o
   assert.equal(towers[1]!.op, 'add');
   assert.deepEqual(numberParts(towers[1]!.value), ['−4', '.14']);
   const enemy = new Health(10);
-  enemy.hit(towers[1]!.op, towers[1]!.value);
-  assert.deepEqual(enemy.parts(), ['6', '']);
+  enemy.hit(towers[1]!.op, towers[1]!.operand);
+  assert.deepEqual(enemy.parts(), ['5', '.85']);
+  // Seven hits of -29/7 must leave exactly 1, which still survives.
+  const boundary = new Health(30);
+  for (let i = 0; i < 7; i++) boundary.hit(towers[1]!.op, towers[1]!.operand);
+  assert.deepEqual(boundary.parts(), ['1', '']);
+  assert.equal(boundary.defeated('normal'), false);
   assert.deepEqual(resolveTowers([...layout].reverse()).reverse(), towers);
 });
 
@@ -64,18 +71,18 @@ test('adjacent sources never amplify each other recursively or wrap across map e
   }
 });
 
-test('each hit truncates the source toward zero and retains the fractional target', () => {
+test('all four operators carry the full fractional source and target through successive hits', () => {
   const hp = new Health(13.75);
   hp.hit('add', -4.14);
-  assert.deepEqual(hp.parts(), ['9', '.75']);
+  assert.deepEqual(hp.parts(), ['9', '.61']);
   hp.hit('multiply', 2.9);
-  assert.deepEqual(hp.parts(), ['19', '.5']);
+  assert.deepEqual(hp.parts(), ['27', '.86']);
   hp.hit('divide', -2.9);
-  assert.deepEqual(hp.parts(), ['−9', '.75']);
+  assert.deepEqual(hp.parts(), ['−9', '.61']);
   hp.hit('subtract', -1.9);
   hp.hit('divide', -0.9);
   hp.hit('multiply', 0.99);
-  assert.deepEqual(hp.parts(), ['−8', '.75']);
+  assert.deepEqual(hp.parts(), ['8', '.48']);
   assert.deepEqual(numberParts(-0.5), ['−0', '.5']);
   assert.equal(new Health(1e-7).defeated('normal'), true);
 });
@@ -155,7 +162,11 @@ test('building and selling recalculate from bases, conserve funds and respect al
   assert.equal(battle.funds, 11);
 });
 
-function shortLevel(towers: Tower[], hp = 12): Level {
+function shortLevel(
+  towers: Tower[],
+  hp = 12,
+  kind: EnemyKind = 'elite',
+): Level {
   return {
     ...LEVELS[0]!,
     lives: 1,
@@ -168,7 +179,7 @@ function shortLevel(towers: Tower[], hp = 12): Level {
     towers,
     waves: [
       {
-        groups: [{ kind: 'elite', count: 1, hp, route: 0 }],
+        groups: [{ kind, count: 1, hp, route: 0 }],
         interval: 1,
         speed: 1,
       },
@@ -189,7 +200,26 @@ test('simultaneous attacks obey operator precedence regardless of construction o
   }
 });
 
-test('shots use a circular four-cell radius and zero integer multipliers and divisors do not fire', () => {
+test('combat keeps a repeating tower value exact through successive hits at the elite boundary', () => {
+  const level = shortLevel(
+    [
+      { x: 1, y: 3, op: 'subtract', base: 5 },
+      { x: 1, y: 4, op: 'divide', base: 3 },
+    ],
+    6,
+  );
+  // Only the subtraction tower can reach this stretch of the road.
+  level.waves[0]!.speed = 0.05;
+  const battle = new Battle(level);
+  battle.startWave();
+  for (let i = 0; i < 66; i++) battle.tick();
+  assert.equal(battle.phase, 'running');
+  assert.deepEqual(battle.enemies[0]!.label, ['1', '']); // 6 - 3 × (5/3)
+  for (let i = 0; i < 30; i++) battle.tick();
+  assert.equal(battle.phase, 'won');
+});
+
+test('shots use a circular four-cell radius and zero multipliers and divisors stay idle', () => {
   for (const [x, y, expected] of [
     [0, 4, 11],
     [3, 3, 12],
@@ -205,8 +235,157 @@ test('shots use a circular four-cell radius and zero integer multipliers and div
     const battle = new Battle(shortLevel([{ x: 1, y: 1, op, base: -0.75 }]));
     battle.startWave();
     battle.tick();
+    assert.equal(battle.effects.length, 1);
+    assert.deepEqual(battle.enemies[0]!.label, [
+      op === 'multiply' ? '−9' : '−16',
+      '',
+    ]);
+    const zero = new Battle(shortLevel([{ x: 1, y: 1, op, base: 0 }]));
+    zero.startWave();
+    zero.tick();
+    assert.equal(zero.effects.length, 0);
+    assert.deepEqual(zero.enemies[0]!.label, ['12', '']);
+  }
+});
+
+test('division and reciprocal multiplication include the exact square boundary for either sign', () => {
+  for (const [op, base, minimum] of [
+    ['divide', 100, 10000],
+    ['divide', 5, 25],
+    ['multiply', 0.2, 25],
+    ['divide', 2.5, 6.25],
+    ['multiply', 0.4, 6.25],
+  ] as const) {
+    for (const operand of [base, -base]) {
+      for (const sign of [-1, 1]) {
+        for (const offset of [-0.001, 0, 0.001]) {
+          const hp = sign * (minimum + offset);
+          const battle = new Battle(
+            shortLevel([{ x: 1, y: 1, op, base: operand }], hp),
+          );
+          battle.startWave();
+          battle.tick();
+          assert.equal(
+            battle.effects.some((e) => e.type === 'shot'),
+            offset >= 0,
+            `${hp} against ${op} ${operand}`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test('a ready tower skips the leading ineligible enemy and can fire as soon as a target qualifies', () => {
+  const level = shortLevel([{ x: 1, y: 1, op: 'multiply', base: 0.2 }]);
+  level.waves[0]!.groups = [
+    { kind: 'normal', hp: 24.999, route: 0, count: 1 },
+    { kind: 'elite', hp: -25, route: 0, count: 1 },
+  ];
+  level.waves[0]!.interval = STEP;
+  const battle = new Battle(level);
+  battle.startWave();
+  battle.tick();
+  assert.equal(battle.effects.length, 0);
+  battle.tick();
+  assert.deepEqual(
+    battle.enemies.map((e) => e.label),
+    [
+      ['24', '.99'],
+      ['−5', ''],
+    ],
+  );
+  assert.equal(battle.effects.length, 1);
+});
+
+test('a negative multiplier or divisor converts a normal enemy on an eligible hit', () => {
+  for (const [op, neighborValue] of [
+    ['multiply', 2.5],
+    ['divide', 4],
+  ] as const) {
+    // The out-of-range subtraction tower turns the base 2 into ×−0.5 or ÷−2.
+    const level = shortLevel(
+      [
+        { x: 2, y: 3, op, base: 2 },
+        { x: 2, y: 4, op: 'subtract', base: neighborValue },
+      ],
+      3.99,
+      'normal',
+    );
+    level.lives = 5;
+    const wave = level.waves[0]!;
+    wave.interval = STEP;
+    wave.groups.push({ kind: 'normal', hp: 4, count: 1, route: 0 });
+    const battle = new Battle(level);
+    battle.startWave();
+    battle.tick();
     assert.equal(battle.effects.length, 0);
-    assert.deepEqual(battle.enemies[0]!.label, ['12', '']);
+    battle.tick();
+    assert.deepEqual(
+      battle.enemies.map((enemy) => [enemy.kind, enemy.label.join('')]),
+      [
+        ['normal', '3.99'],
+        ['elite', '−2'],
+      ],
+    );
+    for (let t = 0; t < 60 && battle.phase === 'running'; t++) battle.tick();
+    assert.equal(battle.phase, 'won');
+    assert.equal(battle.kills, 0);
+    assert.equal(battle.lives, 2); // The normal costs one life and the converted elite costs two.
+  }
+});
+
+test('an enemy converted at −1 retains its elite bounty after a second sign change', () => {
+  const level = shortLevel(
+    [
+      { x: 3, y: 0, op: 'divide', base: -1 },
+      { x: 0, y: 3, op: 'multiply', base: -1 },
+      { x: 2, y: 2, op: 'subtract', base: 1 },
+    ],
+    1,
+    'normal',
+  );
+  const battle = new Battle(level);
+  battle.startWave();
+  battle.tick(); // 1 → −1 (elite) → 1 (elite) → 0
+  assert.equal(battle.phase, 'won');
+  assert.equal(battle.kills, 1);
+  assert.equal(battle.funds, level.funds + 5);
+});
+
+test('crossing zero with addition or subtraction still defeats a normal enemy as a normal', () => {
+  for (const [op, base] of [
+    ['add', -3],
+    ['subtract', 3],
+  ] as const) {
+    const level = shortLevel([{ x: 1, y: 1, op, base }], 2, 'normal');
+    const battle = new Battle(level);
+    battle.startWave();
+    battle.tick();
+    assert.equal(battle.kills, 1);
+    assert.equal(battle.funds, level.funds + 3);
+  }
+});
+
+test('each shot checks current HP against the exact square of the resolved operand', () => {
+  const layout: Tower[] = [
+    { x: 3, y: 0, op: 'divide', base: 9 },
+    { x: 1, y: 3, op: 'divide', base: 10 },
+    { x: 1, y: 4, op: 'divide', base: 3 },
+  ];
+  // The first shot brings both enemies to a displayed 11.11. Only 100/9
+  // reaches the second tower's threshold of (10/3)², exactly.
+  for (const [hp, shots, label] of [
+    [100, 2, ['3', '.33']],
+    [99.999, 1, ['11', '.11']],
+  ] as const) {
+    const battle = new Battle(shortLevel(layout, hp));
+    const minimum = battle.towerAt({ x: 1, y: 3 })!.targetMinimum!;
+    assert.equal(minimumLabel(minimum), '100/9');
+    battle.startWave();
+    battle.tick();
+    assert.equal(battle.effects.length, shots);
+    assert.deepEqual(battle.enemies[0]!.label, label);
   }
 });
 
@@ -243,27 +422,34 @@ test('all three missions can be cleared through their regular building and wave 
     ],
     [
       [
-        ['divide', 3, 3],
-        ['divide', 10, 7],
-        ['divide', 18, 11],
+        ['divide', 12, 7],
+        ['add', 19, 10],
+        ['divide', 17, 3],
       ],
-      [['divide', 14, 5]],
+      [['divide', 1, 9]],
+      [
+        ['divide', 3, 3],
+        ['divide', 8, 2],
+      ],
     ],
     [
       [
-        ['divide', 7, 5],
-        ['divide', 10, 8],
-        ['divide', 17, 10],
-        ['divide', 20, 8],
+        ['add', 14, 14],
+        ['subtract', 18, 15],
+        ['divide', 7, 8],
+        ['subtract', 21, 7],
+        ['divide', 11, 13],
       ],
       [
-        ['add', 18, 10],
-        ['divide', 12, 9],
+        ['divide', 9, 10],
+        ['subtract', 20, 11],
+        ['add', 14, 13],
       ],
       [
-        ['divide', 7, 9],
-        ['subtract', 18, 5],
+        ['divide', 15, 11],
+        ['add', 12, 13],
       ],
+      [['divide', 9, 8]],
     ],
   ];
   for (const [index, level] of LEVELS.entries()) {
@@ -279,7 +465,7 @@ test('all three missions can be cleared through their regular building and wave 
         i === level.waves.length - 1 ? 'won' : 'build',
       );
     }
-    assert.ok(battle.lives > 0);
+    assert.equal(battle.lives, level.lives);
     assert.equal(battle.wave, level.waves.length);
   }
 });

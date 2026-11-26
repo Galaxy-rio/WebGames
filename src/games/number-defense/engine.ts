@@ -2,6 +2,7 @@ import {
   cellKey,
   Health,
   inBounds,
+  promotesToElite,
   RANGE,
   resolveTowers,
   TOWERS,
@@ -156,19 +157,15 @@ export class Battle {
     const key = cellKey(tower);
     const wait = (this.cooldowns.get(key) ?? 0) - STEP;
     this.cooldowns.set(key, Math.max(0, wait));
-    if (
-      wait > 0 ||
-      ((tower.op === 'multiply' || tower.op === 'divide') &&
-        !Math.trunc(tower.value))
-    )
-      return;
+    if (wait > 0 || tower.targetMinimum === null) return;
     let target: Enemy | undefined;
     for (const enemy of this.enemies) {
       const dx = tower.x - enemy.x;
       const dy = tower.y - enemy.y;
       if (
         dx * dx + dy * dy <= RANGE * RANGE &&
-        (!target || enemy.remaining < target.remaining)
+        (!target || enemy.remaining < target.remaining) &&
+        enemy.health.meetsMinimum(tower.targetMinimum)
       )
         target = enemy;
     }
@@ -182,7 +179,8 @@ export class Battle {
       type: 'shot',
       age: 0,
     });
-    target.health.hit(tower.op, tower.value);
+    if (promotesToElite(tower.op, tower.operand)) target.kind = 'elite';
+    target.health.hit(tower.op, tower.operand);
     if (target.health.defeated(target.kind)) {
       this.enemies.splice(this.enemies.indexOf(target), 1);
       this.defeat(target.kind, to);
