@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 160">
+  <g transform="translate(18 5) skewX(-6)" font-family="Microsoft YaHei,PingFang SC,Noto Sans CJK SC,sans-serif" font-size="107" font-weight="900" letter-spacing="5" stroke-linejoin="round">
+    <text x="6" y="111" fill="#131a17" stroke="#131a17" stroke-width="13">数字塔防</text>
+    <text x="4" y="103" fill="#f5f5e2" stroke="#182019" stroke-width="6" paint-order="stroke">数字<tspan fill="#cce979">塔防</tspan></text>
+  </g>
+  <path d="m11 128 16 0-8 18H3Zm24 0h10l-8 18H27Z" fill="#cce979"/>
+  <text x="53" y="145" fill="#ecf5d7" stroke="#1b211b" stroke-width="3" paint-order="stroke" font-family="Arial,sans-serif" font-weight="900" font-size="22" letter-spacing="6">NUMBER DEFENSE</text>
+</svg>

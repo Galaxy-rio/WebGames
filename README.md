@@ -1,6 +1,6 @@
 # galaxyrio · 游乐场
 
-独立的 Astro 静态网页游戏项目。主页面采用主机游戏库布局，目前包括 **Chroma Dash** 和 **Landroid extended**。项目另含独立的 Cloudflare Workers + D1 排行榜服务和管理页面，各游戏共用 API、自行控制排行榜界面。
+独立的 Astro 静态网页游戏项目。主页面采用主机游戏库布局，目前包括 **Chroma Dash**、**Landroid extended** 和 **数字塔防**。项目另含独立的 Cloudflare Workers + D1 排行榜服务和管理页面，各游戏共用 API、自行控制排行榜界面。
 
 ## 本地运行
 
@@ -16,6 +16,7 @@ npm.cmd run dev
 - 游戏库：`/`
 - Chroma Dash：`/chroma/`
 - Landroid extended：`/landroid-extended/`
+- 数字塔防：`/number-defense/`
 - 指定玩法：`/chroma/?mode=accuracy`、`speed`、`blind`
 
 Astro 7 开发服务在后台运行，可以用 `npx.cmd astro dev status` 查看，`npx.cmd astro dev stop` 停止。
@@ -48,6 +49,8 @@ npm.cmd run leaderboard:dev
 线上需要单独部署排行榜 Worker，并在 Pages 设置 `PUBLIC_LEADERBOARD_API` 后重新构建。完整功能说明、本地运行、Cloudflare Workers + D1 逐步部署和 API 接入方式见 [排行榜服务 README](services/leaderboard/README.md)。
 
 ## 玩法
+
+**数字塔防**在 24 列 × 16 行的方格战场上使用加减乘除塔。上下左右、四个斜角依次用各自的快照结算，每轮先乘除后加减。塔间传递小数，命中时塔值向零取整。普通敌人低于 1 即被消灭，精英须落在 (−1, 1) 内。三个测试关包含单线防守、预置六塔算式和双入口汇流。按 1–4 选塔，点击空地建造，空格开波或暂停。规则、关卡和战斗逻辑都在 `src/games/number-defense/`。
 
 **Landroid extended** 移植 Android 17 Landroid 太空彩蛋，保留 Android 14–17 的探索飞行玩法与原版矢量画风。使用鼠标或单指拖动推进，松手惯性滑行，船头朝外着陆；支持屏幕边缘星球指引和本地存档，保留原版镜头。每个新星系从 5000 分开始，首次探索和着陆质量加分，燃料、飞行时间和船头撞击扣分。探索完全部星球后结算，可上传排行榜或前往随机新星系。开启 AUTO 需确认，并停止本局计分。完整规则、实现依据和扩展入口见 [太空游戏说明](src/games/landroid-extended/README.md)。
 

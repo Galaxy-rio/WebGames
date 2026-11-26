@@ -1,0 +1,406 @@
+---
+import '../../games/number-defense/style.css';
+import HudIcon from '../../games/number-defense/HudIcon.astro';
+import { LEVELS } from '../../games/number-defense/levels';
+import {
+  COLS,
+  ROWS,
+  OPERATORS,
+  TOWERS,
+  resolveTowers,
+} from '../../games/number-defense/rules';
+import {
+  FIELD_HEIGHT,
+  FIELD_WIDTH,
+  fieldArtwork,
+  fieldCursor,
+  mapPreview,
+  placedPieces,
+  towerIcon,
+} from '../../games/number-defense/art';
+const first = LEVELS[0]!;
+const initial = resolveTowers(first.towers);
+const metrics = [
+  {
+    id: 'lives',
+    name: '核心耐久',
+    icon: 'core',
+    color: '#c5e878',
+    value: first.lives,
+    total: first.lives,
+  },
+  {
+    id: 'funds',
+    name: '部署点',
+    icon: 'credit',
+    color: '#ffcd72',
+    value: first.funds,
+  },
+  {
+    id: 'wave',
+    name: '当前波次',
+    icon: 'waves',
+    color: '#bca0fa',
+    value: 0,
+    total: first.waves.length,
+  },
+  { id: 'kills', name: '已消灭', icon: 'target', color: '#79cced', value: 0 },
+];
+---
+
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#bed960" />
+    <meta
+      name="description"
+      content="用加减乘除搭起防线，让沿路入侵的数字收敛到零。"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/images/number-defense-cover.svg"
+    />
+    <title>数字塔防 · galaxyrio</title>
+  </head>
+  <body>
+    <div class="console">
+      <header class="mast panel">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 50 50" aria-hidden="true">
+            <path d="m25 1 20 9v17q-2 12-20 22Q7 39 5 27V10Z" fill="#cbe97b"
+            ></path>
+            <path d="m25 8 13 6v12q-2 8-13 15-11-7-13-15V14Z" fill="#1a201c"
+            ></path>
+            <path d="m17 20 3-6h10l3 6-8 4Z" fill="#f1ffc8"></path><path
+              d="m17 23 7 4v8l-7-5Zm16 0v7l-7 5v-8Z"
+              fill="#b9e168"></path>
+          </svg>
+          <h1>数字塔防<span lang="en">NUMBER DEFENSE</span></h1>
+        </div>
+        <div class="mast-stripes" aria-hidden="true"></div>
+        <nav aria-label="游戏菜单">
+          <button
+            id="sound-toggle"
+            class="nav-btn sound-btn"
+            aria-label="游戏音效"
+            aria-pressed="true"
+            title="游戏音效"
+            ><span class="sound-on"><HudIcon name="sound" /></span><span
+              class="sound-off"
+              hidden><HudIcon name="mute" /></span
+            ></button
+          >
+          <button id="help-open" class="nav-btn"
+            ><HudIcon name="book" /><span>规则手册</span></button
+          >
+          <a class="nav-btn library-link" href="/?game=number-defense"
+            ><HudIcon name="grid" size={17} /><span>游戏库</span></a
+          >
+        </nav>
+      </header>
+
+      <main class="play-layout">
+        <div class="battle-column">
+          <section class="metrics panel" aria-label="战况">
+            {
+              metrics.map((m) => (
+                <div class="metric" style={`--tint:${m.color}`}>
+                  <span class="metric-icon">
+                    <HudIcon name={m.icon} size={25} />
+                  </span>
+                  <div>
+                    <>
+                      <span class="metric-label">{m.name}</span>
+                      <div class="metric-number">
+                        <b id={`stat-${m.id}`}>{m.value}</b>
+                        {m.total && (
+                          <small>
+                            {' '}
+                            / <span id={`max-${m.id}`}>{m.total}</span>
+                          </small>
+                        )}
+                      </div>
+                    </>
+                  </div>
+                </div>
+              ))
+            }
+          </section>
+
+          <section class="battle-panel panel" aria-labelledby="field-title">
+            <div class="field-heading">
+              <h2 id="field-title"><HudIcon name="field" />战术地图</h2>
+              <span class="field-size">{COLS} × {ROWS}</span>
+              <span class="phase" id="phase" data-phase="build"
+                ><i></i><span id="phase-name">部署阶段</span></span
+              >
+            </div>
+            <div class="map-rim">
+              <svg
+                id="field"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox={`0 0 ${FIELD_WIDTH} ${FIELD_HEIGHT}`}
+                tabindex="0"
+                role="application"
+                aria-label="塔防战场，24 列 16 行。方向键选择格子，回车建塔或查看，数字键 1 至 4 选择塔。"
+              >
+                <g id="terrain" set:html={fieldArtwork(first)} />
+                <g
+                  id="cursor"
+                  set:html={fieldCursor(initial[0]!, initial[0]!.op, false)}
+                />
+                <g id="turrets" set:html={placedPieces(initial)} />
+                <g id="enemies"></g><g id="effects" pointer-events="none"></g>
+              </svg>
+              <div id="notice" class="notice" role="status" hidden></div>
+              <div id="end-screen" class="end-screen" hidden>
+                <div class="end-card">
+                  <span class="end-emblem"
+                    ><HudIcon name="core" size={36} /></span
+                  ><h2 id="end-title"></h2>
+                  <p id="end-stats"></p><div class="end-actions">
+                    <button id="retry">重试本关</button><button
+                      id="end-next"
+                      class="bright-btn">下一关</button
+                    >
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="field-legend">
+              <span><i class="legend-entry"></i>入口</span><span
+                ><i class="legend-core"></i>核心</span
+              >
+              <span><i class="legend-range"></i>攻击半径</span><span
+                ><i class="legend-neighbor"></i>相邻八格</span
+              >
+            </div>
+          </section>
+
+          <div class="wave-bar panel">
+            <div class="incoming">
+              <div class="incoming-label" id="incoming-label">下波敌人</div><div
+                id="incoming"
+                class="enemy-list"
+              >
+              </div>
+            </div>
+            <div class="wave-actions">
+              <button
+                id="speed"
+                class="speed-btn"
+                title="切换战斗速度"
+                aria-label="战斗速度 1 倍"
+                ><HudIcon name="fast" size={15} /><b id="speed-value">1×</b
+                ></button
+              >
+              <button id="wave-action" class="bright-btn wave-action"
+                ><span id="wave-play"><HudIcon name="play" size={18} /></span
+                ><span id="wave-pause" hidden
+                  ><HudIcon name="pause" size={18} /></span
+                ><span id="wave-label">开始第 1 波</span></button
+              >
+            </div>
+          </div>
+        </div>
+
+        <aside class="command-column" aria-label="部署控制台">
+          <section class="mission panel">
+            <div class="mission-art">
+              <div class="poster-grid"></div><div
+                id="mini-map"
+                class="mini-map"
+                set:html={mapPreview(first)}
+              />
+              <div class="mission-copy">
+                <div class="mission-label">
+                  测试关卡 <span id="level-number">01 / 03</span>
+                </div>
+                <h2 id="level-name">{first.name}</h2><p id="level-focus">
+                  {first.focus} · {first.waves.length} 波
+                </p>
+              </div>
+            </div>
+            <div class="mission-nav">
+              <div class="level-tabs" role="group" aria-label="选择测试关卡">
+                {
+                  LEVELS.map((l, i) => (
+                    <button
+                      class="level-tab"
+                      data-level={i}
+                      aria-pressed={i === 0}
+                      aria-label={`测试关卡 ${i + 1}，${l.name}`}
+                      title={l.name}
+                    >
+                      {String(i + 1).padStart(2, '0')}
+                    </button>
+                  ))
+                }
+              </div><button id="restart" class="reset-btn"
+                ><HudIcon name="restart" size={15} />重开</button
+              >
+            </div>
+            <p id="level-hint" class="mission-hint">{first.hint}</p>
+          </section>
+
+          <section class="shop panel">
+            <div class="strip violet">
+              <h2><HudIcon name="tools" size={17} />运算塔</h2><span
+                class="strip-meta">1 — 4</span
+              >
+            </div>
+            <div class="shop-grid" role="group" aria-label="选择要建造的运算塔">
+              {
+                OPERATORS.map((op, i) => (
+                  <button
+                    data-op={op}
+                    class="tower-card"
+                    style={`--tower:${TOWERS[op].color}`}
+                    aria-pressed={i === 0}
+                    title={`基础运算 ${TOWERS[op].sign} ${TOWERS[op].base}`}
+                    aria-label={`${TOWERS[op].name}，${TOWERS[op].cost} 部署点，快捷键 ${i + 1}`}
+                  >
+                    <>
+                      <kbd>{i + 1}</kbd>
+                      <span class="tower-icon" set:html={towerIcon(op)} />
+                    </>
+                    <span class="tower-copy">
+                      <>
+                        <b>{TOWERS[op].name}</b>
+                        <span class="price">
+                          <HudIcon name="credit" size={14} />
+                          {TOWERS[op].cost}
+                        </span>
+                      </>
+                    </span>
+                  </button>
+                ))
+              }
+            </div>
+            <p class="shop-note">选塔后点击空地建造，点击已建塔查看数值。</p>
+          </section>
+
+          <section class="inspector panel">
+            <div class="strip aqua">
+              <h2><HudIcon name="circuit" size={19} />运算详情</h2><span
+                id="inspect-cell"
+                class="strip-meta">G06</span
+              >
+            </div>
+            <div class="inspect-body">
+              <div class="inspect-main">
+                <span id="inspect-icon" set:html={towerIcon('subtract')} />
+                <div>
+                  <h3 id="inspect-name">减号塔</h3><p id="attack-description">
+                    命中时减去 1
+                  </p>
+                </div>
+                <div class="readout">
+                  <small>当前数值</small><strong id="inspect-value">1</strong>
+                </div>
+              </div>
+              <div class="calculation" aria-label="两次快照结算">
+                <div><small>基础</small><b id="base-value">1</b></div><i
+                  aria-hidden="true">›</i
+                >
+                <div><small>正邻结算</small><b id="side-value">1</b></div><i
+                  aria-hidden="true">›</i
+                >
+                <div><small>斜邻结算</small><b id="final-value">1</b></div>
+              </div>
+              <div class="inspect-footer">
+                <span>半径 <b>4</b> 格 · 作用 <b>8</b> 格</span><button
+                  id="sell"
+                  class="sell-btn"
+                  ><HudIcon name="recycle" size={15} /><span id="sell-label"
+                    >回收 +12</span
+                  ></button
+                >
+              </div>
+            </div>
+          </section>
+        </aside>
+      </main>
+    </div>
+
+    <dialog id="help" class="game-dialog" aria-labelledby="help-title">
+      <div class="strip lime">
+        <h2 id="help-title"><HudIcon name="book" />规则手册</h2><form
+          method="dialog"
+        >
+          <button class="dialog-close" aria-label="关闭规则"
+            ><HudIcon name="close" size={18} /></button
+          >
+        </form>
+      </div>
+      <div class="help-content">
+        <h3>让数字向零收敛</h3><p>
+          在道路旁部署运算塔，保护绿色核心。消灭敌人获得部署点，波次之间可以继续布防。回收防御塔会返还全部造价。
+        </p>
+        <h3>四种运算</h3><div class="help-towers">
+          {
+            OPERATORS.map((op) => (
+              <div>
+                <>
+                  <span set:html={towerIcon(op)} />
+                  <p>
+                    <b>{TOWERS[op].name}</b>让目标{TOWERS[op].action}塔的数值。
+                  </p>
+                </>
+              </div>
+            ))
+          }
+        </div>
+        <p>
+          每座塔占一格，攻击半径为四格，也会影响周围八格的塔。加号和乘号同样会攻击敌人，可能让敌人的数值增大。
+        </p>
+        <h3>相邻塔如何结算</h3><p>
+          先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再用这份快照计算斜角四邻。每轮先乘除，后加减，小数参与下一轮。
+        </p>
+        <p>
+          攻击时将塔值向零取整，敌人保留运算后的小数。加号塔变为负值时会加上负数。乘除塔的攻击值取整为零时停火，塔间结算中数值为零的乘除效果也会跳过。
+        </p>
+        <p>
+          各塔优先攻击离核心路程最短的敌人。同时开火时先乘除、后加减，同一优先级按地图从上到下、从左到右的顺序命中。
+        </p>
+        <h3>普通与精英</h3><p>
+          圆形普通敌人数值小于 1 即消灭。六边形精英必须落在 (−1, 1) 内；降至 −1
+          或更低会以负数继续前进。普通敌人抵达核心扣 1 点耐久，精英扣 2 点。
+        </p>
+        <p class="keys">
+          <kbd>1–4</kbd>选塔 <kbd>方向键</kbd>选格 <kbd>Enter</kbd>建造或查看 <kbd
+            >空格</kbd
+          >开始或暂停
+        </p>
+      </div>
+    </dialog>
+    <dialog
+      id="change-level"
+      class="game-dialog confirm-dialog"
+      aria-labelledby="change-title"
+    >
+      <div class="strip lime"><h2 id="change-title">重新部署</h2></div>
+      <p id="change-text"></p><div class="confirm-actions">
+        <button id="change-cancel">继续本局</button><button
+          class="bright-btn"
+          id="change-confirm">确认</button
+        >
+      </div>
+    </dialog>
+    <noscript
+      ><p class="noscript">
+        请开启 JavaScript 以部署防御塔。<a href="/">返回游戏库</a>
+      </p></noscript
+    >
+    <script>
+      import { startDefense } from '../../games/number-defense/client';
+      startDefense();
+    </script>
+  </body>
+</html>
