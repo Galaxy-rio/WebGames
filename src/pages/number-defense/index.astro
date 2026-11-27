@@ -48,14 +48,31 @@ const metrics = [
 ---
 
 <!doctype html>
-<html lang="zh-CN">
+<html
+  lang="zh-CN"
+  data-theme-key="galaxyrio.number-defense.theme.v1"
+  style={`--accent-light:${first.accent.light};--accent-dark:${first.accent.dark}`}
+>
   <head>
     <meta charset="utf-8" />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1, viewport-fit=cover"
     />
-    <meta name="theme-color" content="#bed960" />
+    <meta name="theme-color" content="#292f3c" />
+    <script is:inline>
+      {
+        const root = document.documentElement;
+        let theme = matchMedia('(prefers-color-scheme: dark)').matches
+          ? 'dark'
+          : 'light';
+        try {
+          const saved = localStorage.getItem(root.dataset.themeKey);
+          if (saved === 'dark' || saved === 'light') theme = saved;
+        } catch {}
+        root.dataset.theme = theme;
+      }
+    </script>
     <meta
       name="description"
       content="用加、减、乘、除和模长塔搭起防线，让敌人的血量收敛到零。"
@@ -84,6 +101,19 @@ const metrics = [
         </div>
         <div class="mast-stripes" aria-hidden="true"></div>
         <nav aria-label="游戏菜单">
+          <button
+            id="theme-toggle"
+            class="nav-btn theme-btn"
+            aria-label="深色模式"
+            aria-pressed="false"
+          >
+            <span class="theme-day"
+              ><HudIcon name="sun" size={17} /><span>浅色</span></span
+            >
+            <span class="theme-night"
+              ><HudIcon name="moon" size={17} /><span>深色</span></span
+            >
+          </button>
           <button
             id="sound-toggle"
             class="nav-btn sound-btn"
@@ -145,6 +175,9 @@ const metrics = [
                 id="field"
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox={`0 0 ${FIELD_WIDTH} ${FIELD_HEIGHT}`}
+                style={`aspect-ratio: ${COLS} / ${ROWS}`}
+                width={FIELD_WIDTH}
+                height={FIELD_HEIGHT}
                 tabindex="0"
                 role="application"
                 aria-label={`塔防战场，${COLS} 列 ${ROWS} 行。方向键选择格子，回车建塔或查看，数字键 1 至 ${OPERATORS.length} 选择塔。`}
@@ -199,6 +232,9 @@ const metrics = [
               <span><i class="legend-range"></i>攻击半径</span><span
                 ><i class="legend-neighbor"></i>相邻八格</span
               >
+              <span><i class="legend-mountain"></i>山地</span>
+              <span><i class="legend-river"></i>河流</span>
+              <span><i class="legend-tree"></i>树木</span>
             </div>
           </section>
 
@@ -232,7 +268,34 @@ const metrics = [
         <aside class="command-column" aria-label="部署控制台">
           <section class="mission panel">
             <div class="mission-art">
-              <div class="poster-grid"></div><div
+              <div class="poster-grid" aria-hidden="true">
+                <svg viewBox="0 0 240 72" preserveAspectRatio="none">
+                  <defs
+                    ><pattern
+                      id="mission-halftone"
+                      width="240"
+                      height="10"
+                      patternUnits="userSpaceOnUse"
+                    >
+                      {
+                        Array.from({ length: 40 }, (_, i) => {
+                          const radius = 0.08 + 2.25 * (i / 39) ** 1.7;
+                          return (
+                            <>
+                              <>
+                                <circle cx={i * 6 + 1} cy="2.5" r={radius} />
+                                <circle cx={i * 6 + 4} cy="7.5" r={radius} />
+                              </>
+                            </>
+                          );
+                        })
+                      }
+                    </pattern></defs
+                  >
+                  <rect width="240" height="72" fill="url(#mission-halftone)"
+                  ></rect>
+                </svg>
+              </div><div
                 id="mini-map"
                 class="mini-map"
                 set:html={mapPreview(first)}
@@ -394,7 +457,7 @@ const metrics = [
           }
         </div>
         <p>
-          每座塔占一格，攻击半径为四格，也会影响周围八格的塔。加号和乘号同样会攻击敌人，可能让敌人的数值增大。
+          每座塔占一格，攻击半径为四格，也会影响周围八格的塔。有树、山、水或道路的格子都不可建塔，斜岸也占整格。地面上的草地可以建塔。敌人进入隧道后显示为虚线，塔仍可攻击。加号和乘号也可能使敌人的数值增大。
         </p>
         <h3>相邻塔如何结算</h3><p>
           先冻结基础值，用上下左右四邻计算一轮。保存整张图的结果，再计算斜角四邻。每轮依次取模长、乘除、加减。模长塔自身没有数值，对相邻塔取绝对值。
@@ -416,7 +479,13 @@ const metrics = [
           圆形普通敌人的血量低于 1
           即消灭。乘数或除数为负时，命中的普通敌人先变为六边形精英，再结算这一击。精英的血量只有进入
           (−1, 1) 才会被消灭，血量回到正数后也保留精英身份。普通敌人抵达核心扣 1
-          点耐久，精英扣 2 点。
+          点耐久，精英扣 2
+          点。精英上方的符号标明正负，正数为粉色，负数为蓝紫色。
+        </p>
+        <h3>护盾敌人</h3><p>
+          圆形敌人外的青绿色粗环是护盾，下方小字是盾值。护盾会挡住所有使本体数值降低的攻击，包括乘除负数、÷2
+          和 ×0.5。让本体数值严格超过盾值就能永久破盾。例如本体为 6、盾值为
+          8，先把它加到 9，再用减号塔收尾。破盾后按普通敌人结算。
         </p>
         <p class="keys">
           <kbd>1–{OPERATORS.length}</kbd>选塔 <kbd>方向键</kbd>选格 <kbd

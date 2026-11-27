@@ -1,6 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import { Battle, STEP } from '../src/games/number-defense/engine.ts';
+import {
+  enemyPieces,
+  FIELD_WIDTH,
+  FIELD_HEIGHT,
+  fieldArtwork,
+  mapPreview,
+  TILE,
+} from '../src/games/number-defense/art.ts';
+import {
+  insideContours,
+  routePoint,
+  terrainContours,
+} from '../src/games/number-defense/terrain.ts';
 import { LEVELS, type Level } from '../src/games/number-defense/levels.ts';
 import {
   COLS,
@@ -8,6 +22,7 @@ import {
   ROWS,
   TOWERS,
   Health,
+  cellKey,
   inBounds,
   minimumLabel,
   numberParts,
@@ -67,7 +82,7 @@ test('adjacent sources never amplify each other recursively or wrap across map e
   );
   assert.deepEqual(resolveTowers(pair), pair);
   assert.deepEqual(
-    resolveTowers([add(0, 2), add(23, 1)]).map((t) => t.value),
+    resolveTowers([add(0, 2), add(COLS - 1, 1)]).map((t) => t.value),
     [1, 1],
   );
   for (const op of ['multiply', 'divide'] as const) {
@@ -122,8 +137,8 @@ test('large real values can still converge after a long chain of multiplications
   assert.equal(hp.defeated('elite'), true);
 });
 
-test('every route stays within the 24 by 16 board and each test mission starts empty with 5000 funds', () => {
-  assert.deepEqual([COLS, ROWS], [24, 16]);
+test('20 by 12 missions share route geometry with the preview, bridges and tunnels', () => {
+  assert.deepEqual([COLS, ROWS], [20, 12]);
   for (const level of LEVELS) {
     for (const path of level.paths) {
       assert.ok(path.every(inBounds));
@@ -135,6 +150,69 @@ test('every route stays within the 24 by 16 board and each test mission starts e
     }
     assert.deepEqual(level.towers, []);
     assert.equal(level.funds, 5000);
+    const battle = new Battle(level);
+    assert.equal(level.terrain.length, ROWS);
+    const crossingNames = new Set<string>();
+    let blocked = 0;
+    for (const [y, row] of level.terrain.entries()) {
+      assert.equal(row.length, COLS);
+      assert.match(row, /^[.,t~hH]+$/);
+      for (const [x, token] of [...row].entries()) {
+        const cell = { x, y },
+          onRoad = battle.road.has(cellKey(cell));
+        if (token === '.' || token === ',') {
+          if (!onRoad) assert.equal(battle.buildIssue(cell, 'add'), '');
+          continue;
+        }
+        if (token === 't') assert.ok(!onRoad);
+        const expected =
+          token === '~'
+            ? onRoad
+              ? '桥面'
+              : '河流'
+            : token === 't'
+              ? '树木'
+              : onRoad
+                ? '隧道'
+                : '山地';
+        assert.equal(battle.terrainAt(cell), expected);
+        if (onRoad) crossingNames.add(expected);
+        assert.equal(battle.place(cell, 'add'), false);
+        blocked++;
+      }
+    }
+    assert.deepEqual(crossingNames, new Set(['桥面', '隧道']));
+    assert.equal(blocked, battle.obstacles.size);
+    const { trees, contours, passages } = battle.landscape;
+    assert.ok(
+      trees.length > 0 &&
+        contours.high.length &&
+        contours.low.length &&
+        contours.meadow.length,
+    );
+    const occupied = new Set([...battle.road, ...battle.obstacles.keys()]);
+    assert.ok(COLS * ROWS - occupied.size >= COLS * ROWS * 0.6);
+    assert.deepEqual(
+      new Set(passages.flat().map((p) => p.kind)),
+      new Set(['bridge', 'tunnel']),
+    );
+    const art = fieldArtwork(level);
+    const routes = [
+      ...mapPreview(level).matchAll(/<path data-route="\d+" d="[^"]+"\/>/g),
+    ];
+    assert.equal(routes.length, level.paths.length);
+    for (const [shared] of routes) assert.ok(art.includes(shared));
+    for (const name of ['bridge', 'tunnel'])
+      assert.ok(art.includes('data-crossing="' + name + '"'));
+    assert.match(art, /data-shadow="peak"/);
+    assert.match(art, /data-shadow="bank"/);
+    assert.equal(
+      (art.match(/data-terrain="tree"/g) ?? []).length,
+      trees.length,
+    );
+    assert.ok(
+      level.waves.some((w) => w.groups.some((g) => g.shield !== undefined)),
+    );
     assert.ok(
       level.waves.every((w) =>
         w.groups.every((g) => level.paths[g.route] && Number.isFinite(g.hp)),
@@ -145,9 +223,208 @@ test('every route stays within the 24 by 16 board and each test mission starts e
   assert.deepEqual(LEVELS[2]!.paths[0]!.at(-1), LEVELS[2]!.paths[1]!.at(-1));
 });
 
+// Render the actual board layers in distinct flat inks so these assertions see
+// seams and occlusion, including a shadow accidentally painted over the deck.
+const mapInks = {
+  road: 0xffffff,
+  'road-verge': 0xffaa00,
+  rail: 0x00ffff,
+  'tunnel-mouth': 0xff00ff,
+  'bridge-shadow': 0xff0000,
+};
+async function boardPixels(level: Level) {
+  const art = fieldArtwork(level).replace(
+    /var\(--([\w-]+)\)/g,
+    (_, name: string) => {
+      if (name === 'peak-opacity') return '1';
+      const ink = mapInks[name as keyof typeof mapInks] ?? 0;
+      return '#' + ink.toString(16).padStart(6, '0');
+    },
+  );
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${FIELD_WIDTH}" height="${FIELD_HEIGHT}">${art}</svg>`;
+  const pixels = await sharp(Buffer.from(svg)).removeAlpha().raw().toBuffer();
+  return (x: number, y: number) =>
+    pixels.readUIntBE((y * FIELD_WIDTH + x) * 3, 3);
+}
+
+test('two turning routes leave a straight through verge at every orientation of a T junction', async () => {
+  for (const [dx, dy] of [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ] as const) {
+    const cell = (along: number, branch: number) => ({
+      x: 5 - dy * along + dx * branch,
+      y: 5 + dx * along + dy * branch,
+    });
+    const paths = [-1, 1].map((side) => [
+      cell(2 * side, 0),
+      cell(side, 0),
+      cell(0, 0),
+      cell(0, 1),
+      cell(0, 2),
+    ]);
+    const at = await boardPixels({ ...LEVELS[0]!, paths, terrain: [] });
+    const mid = 5.5 * TILE;
+    for (let s = -18; s <= 18; s++) {
+      const x = mid - dy * s,
+        y = mid + dx * s;
+      assert.equal(at(x - dx * 12, y - dy * 12), mapInks['road-verge']);
+      assert.equal(at(x - dx * 9, y - dy * 9), mapInks.road);
+    }
+  }
+});
+
+test('bridge and tunnel joints meet the staggered banks and leave the pavement open into a bend', async () => {
+  const at = await boardPixels(LEVELS[2]!);
+  for (let x = 80; x <= 215; x++) assert.equal(at(x, 420), mapInks.road);
+  // The north and south bridge rails reach the diagonal west bank at different x's.
+  for (const [x, y] of [
+    [82, 404],
+    [106, 435],
+    [205, 404],
+    [206, 435],
+  ] as const)
+    assert.equal(at(x, y), mapInks.rail);
+  // Both ends of each tunnel trace open outward onto the slope.
+  for (const [x, y] of [
+    [204, 105],
+    [204, 174],
+    [235, 82],
+    [235, 197],
+  ] as const)
+    assert.equal(at(x, y), mapInks['tunnel-mouth']);
+  const curve = await boardPixels(LEVELS[1]!);
+  for (const [x, y] of [
+    [701, 294],
+    [710, 297],
+    [686, 312],
+    [688, 319],
+  ] as const)
+    assert.equal(curve(x, y), mapInks.rail);
+});
+
+test('the three marked staircase cells bevel automatically and remain entirely unbuildable', () => {
+  const sample = ['11110', '11110', '11100', '11100', '11000'];
+  for (const [symbol, surface] of [
+    ['~', 'river'],
+    ['H', 'high'],
+    ['h', 'low'],
+  ] as const) {
+    let rows = sample.map((row) =>
+      row.replaceAll('1', symbol).replaceAll('0', '.'),
+    );
+    let corners = [
+      { x: 3, y: 1 },
+      { x: 2, y: 3 },
+      { x: 1, y: 4 },
+    ];
+    let inner = { x: 0.25, y: 0.25 },
+      outer = { x: 0.75, y: 0.75 };
+    for (let rotation = 0; rotation < 4; rotation++) {
+      const contours = terrainContours(rows, surface);
+      const battle = new Battle({ ...LEVELS[0]!, terrain: rows, paths: [] });
+      for (const cell of corners) {
+        assert.ok(
+          insideContours(contours, {
+            x: cell.x + inner.x,
+            y: cell.y + inner.y,
+          }),
+        );
+        assert.ok(
+          !insideContours(contours, {
+            x: cell.x + outer.x,
+            y: cell.y + outer.y,
+          }),
+        );
+        assert.equal(battle.place(cell, 'subtract'), false);
+      }
+      rows = rows.map((_, y) =>
+        rows
+          .map((row) => row[y])
+          .reverse()
+          .join(''),
+      );
+      corners = corners.map((p) => ({ x: 4 - p.y, y: p.x }));
+      inner = { x: 1 - inner.y, y: inner.x };
+      outer = { x: 1 - outer.y, y: outer.x };
+    }
+  }
+});
+
+test('thin waterways stay continuous, point-contact islands and interior holes remain separate', () => {
+  const rows = [
+    '.......',
+    '..~~~..',
+    '.......',
+    '...~~..',
+    '...~~..',
+    '.....~.',
+    '.......',
+  ];
+  const river = terrainContours(rows, 'river');
+  assert.ok(insideContours(river, { x: 3.5, y: 1.5 }));
+  assert.ok(insideContours(river, { x: 5.5, y: 5.5 }));
+  assert.ok(!insideContours(river, { x: 2.5, y: 2.5 }));
+  const lake = terrainContours(
+    [
+      '.......',
+      '.~~~~~.',
+      '.~~~~~.',
+      '.~~.~~.',
+      '.~~~~~.',
+      '.~~~~~.',
+      '.......',
+    ],
+    'river',
+  );
+  assert.ok(!insideContours(lake, { x: 3.5, y: 3.5 }));
+  assert.ok(insideContours(lake, { x: 3.5, y: 2.5 }));
+});
+
+test('the tunnel outline starts and ends at the same portals as the route artwork', () => {
+  const level = LEVELS[1]!,
+    battle = new Battle(level);
+  const passages = battle.landscape.passages;
+  const tunnel = passages[0]!.find((p) => p.kind === 'tunnel')!;
+  const bridge = passages[0]!.find((p) => p.kind === 'bridge')!;
+  battle.startWave();
+  battle.tick();
+  const elite = battle.enemies[0]!;
+  for (const [distance, inside] of [
+    [tunnel.start - 0.01, false],
+    [tunnel.start, true],
+    [tunnel.end - 0.01, true],
+    [tunnel.end, false],
+    [bridge.start + 0.25, false],
+  ] as const) {
+    const sprite = enemyPieces(
+      [{ ...elite, ...routePoint(level.paths[0]!, distance), distance }],
+      passages,
+    );
+    assert.equal(sprite.includes('data-underground="true"'), inside);
+    assert.match(sprite, /精英 \+7/);
+    assert.match(sprite, />7<tspan/);
+  }
+  const at = routePoint(level.paths[0]!, tunnel.start + 0.25);
+  assert.ok(
+    insideContours(battle.landscape.contours.high, {
+      x: at.x + 0.5,
+      y: at.y + 0.5,
+    }),
+  );
+  for (let i = 0; i < 500 && elite.distance < tunnel.start; i++) battle.tick();
+  assert.ok(elite.distance >= tunnel.start && elite.distance < tunnel.end);
+  assert.ok(battle.place({ x: 4, y: 4 }, 'subtract'));
+  battle.tick();
+  assert.deepEqual(elite.label, ['6', '']);
+  assert.match(enemyPieces([elite], passages), /data-underground="true"/);
+});
+
 test('building and selling recalculate from bases, conserve funds and respect all occupied cells', () => {
   const battle = new Battle(LEVELS[0]!);
-  assert.ok(battle.place({ x: 5, y: 6 }, 'subtract'));
+  assert.ok(battle.place({ x: 3, y: 6 }, 'subtract'));
   const before = battle.towers,
     funds = battle.funds;
   for (const cell of [
@@ -161,7 +438,7 @@ test('building and selling recalculate from bases, conserve funds and respect al
   const slot = { x: 4, y: 6 };
   assert.ok(battle.place(slot, 'add'));
   assert.equal(battle.funds, funds - 14);
-  assert.equal(battle.towerAt({ x: 5, y: 6 })!.value, 2);
+  assert.equal(battle.towerAt({ x: 3, y: 6 })!.value, 2);
   assert.equal(battle.place(slot, 'divide'), false);
   assert.ok(battle.sell(slot));
   assert.equal(battle.sell(slot), false);
@@ -180,6 +457,7 @@ function shortLevel(
   return {
     ...LEVELS[0]!,
     lives: 1,
+    terrain: [],
     paths: [
       [
         { x: 0, y: 0 },
@@ -555,6 +833,61 @@ test('modulus takes absolute values before scaling and subtraction on neighbors 
   );
 });
 
+test('shields absorb shrinking and sign-changing hits until exact HP strictly exceeds the threshold', () => {
+  const hp = new Health(6, 8);
+  for (const [op, value] of [
+    ['subtract', 20],
+    ['add', -1],
+    ['multiply', -2],
+    ['divide', -2],
+    ['multiply', 0.5],
+    ['divide', 2],
+  ] as const) {
+    assert.equal(hp.hit(op, value), 'blocked');
+    assert.deepEqual(hp.parts(), ['6', '']);
+  }
+  assert.equal(hp.hit('modulus', null), 'hit');
+  assert.equal(hp.hit('add', 2), 'hit');
+  assert.ok(hp.shield);
+  assert.equal(hp.hit('add', { numerator: 1n, denominator: 1000n }), 'broken');
+  assert.equal(hp.shield, null);
+  hp.hit('subtract', 8);
+  assert.equal(hp.defeated('normal'), true);
+  assert.ok(new Health(0.5, 2).defeated('normal') === false);
+  for (const [op, value] of [
+    ['multiply', 2],
+    ['divide', 0.5],
+    ['subtract', -5],
+  ] as const) {
+    const shield = new Health(6, 8);
+    assert.equal(shield.hit(op, value), 'broken');
+    assert.equal(shield.shield, null);
+  }
+});
+
+test('absorbed hits consume a shot without promoting the enemy, and the next tower can hit after a break', () => {
+  const level = shortLevel(
+    [
+      { x: 3, y: 0, op: 'multiply', base: -2 },
+      { x: 0, y: 3, op: 'add', base: 3 },
+      { x: 2, y: 3, op: 'subtract', base: 9 },
+    ],
+    6,
+    'normal',
+  );
+  level.waves[0]!.groups[0]!.shield = 8;
+  level.waves[0]!.groups[0]!.count = 2;
+  const battle = new Battle(level);
+  battle.startWave();
+  battle.tick();
+  assert.equal(battle.kills, 1);
+  assert.equal(battle.funds, level.funds + 3);
+  assert.deepEqual(
+    battle.effects.map((e) => e.type),
+    ['shot', 'blocked', 'shot', 'broken', 'shot', 'burst'],
+  );
+});
+
 test('all three missions can be cleared through their regular building and wave controls', () => {
   type Build = [Operator, number, number];
   // The two addition towers power the zero-base divider from opposite sides.
@@ -573,39 +906,42 @@ test('all three missions can be cleared through their regular building and wave 
   };
   const plans: Build[][] = [
     [
-      ...divider(11, 8, 'vertical'),
-      ...divider(8, 8, 'horizontal'),
-      ...divider(9, 5, 'horizontal'),
-      ['subtract', 20, 4],
-      ['subtract', 13, 6],
-      ['subtract', 20, 10],
-      ['subtract', 15, 6],
-      ['subtract', 20, 13],
+      ...divider(9, 6, 'vertical'),
+      ...divider(13, 6, 'vertical'),
+      ...divider(6, 5, 'vertical'),
+      ['subtract', 11, 5],
+      ['subtract', 17, 7],
+      ['subtract', 11, 7],
+      ['subtract', 13, 9],
+      ['subtract', 9, 3],
+      ['subtract', 15, 10],
     ],
     [
-      ['modulus', 7, 7],
-      ...divider(6, 13, 'horizontal'),
-      ...divider(7, 9, 'horizontal'),
-      ...divider(4, 4, 'horizontal'),
-      ['subtract', 13, 12],
-      ['subtract', 21, 14],
-      ['subtract', 19, 13],
+      ...divider(10, 5, 'vertical'),
+      ...divider(4, 9, 'horizontal'),
+      ...divider(10, 1, 'horizontal'),
+      ['subtract', 14, 5],
+      ['subtract', 15, 10],
     ],
     [
-      ['modulus', 4, 10],
-      ['modulus', 14, 7],
-      ...divider(1, 3, 'horizontal'),
-      ...divider(5, 4, 'vertical'),
-      ...divider(12, 5, 'horizontal'),
-      ...divider(4, 15, 'horizontal'),
+      ['add', 2, 3],
+      ['add', 3, 2],
+      ['add', 2, 2],
+      ['modulus', 7, 9],
+      ...divider(12, 6, 'horizontal'),
+      ...divider(12, 8, 'horizontal'),
       ...divider(7, 3, 'vertical'),
-      ['subtract', 11, 10],
-      ['subtract', 14, 6],
-      ['subtract', 21, 8],
-      ['subtract', 20, 6],
-      ['subtract', 16, 9],
-      ['subtract', 22, 6],
-      ['subtract', 18, 8],
+      ...divider(4, 5, 'vertical'),
+      ['subtract', 16, 6],
+      ['subtract', 18, 5],
+      ['subtract', 12, 4],
+      ['subtract', 14, 3],
+      ['subtract', 13, 10],
+      ['subtract', 16, 8],
+      ['subtract', 18, 2],
+      ['subtract', 16, 2],
+      ['subtract', 15, 10],
+      ['subtract', 16, 4],
     ],
   ];
   for (const [index, level] of LEVELS.entries()) {

@@ -8,7 +8,6 @@ import {
   ROWS,
   OPERATORS,
   TOWERS,
-  cellKey,
   minimumLabel,
   numberParts,
   promotesToElite,
@@ -19,6 +18,8 @@ import {
 } from './rules';
 import {
   effectPieces,
+  enemyDescription,
+  enemyIcon,
   enemyPieces,
   fieldArtwork,
   fieldCursor,
@@ -65,9 +66,9 @@ export function startDefense() {
   let targetLevel = 0;
   let resumeAfterDialog = false;
   let lastFunds = -1;
-  const reducedMotion =
-    loadPreferences().reducedMotion ||
-    matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motionPreference = loadPreferences().reducedMotion;
+  const systemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  document.documentElement.classList.toggle('reduce-motion', motionPreference);
   const field = el<SVGSVGElement>('field');
   const help = el<HTMLDialogElement>('help');
   const confirm = el<HTMLDialogElement>('change-level');
@@ -119,15 +120,19 @@ export function startDefense() {
   }
 
   function paintUnits() {
-    el<SVGGElement>('enemies').innerHTML = enemyPieces(battle.enemies);
-    el<SVGGElement>('effects').innerHTML = reducedMotion
-      ? ''
-      : effectPieces(battle.effects);
+    el<SVGGElement>('enemies').innerHTML = enemyPieces(
+      battle.enemies,
+      battle.landscape.passages,
+    );
+    el<SVGGElement>('effects').innerHTML =
+      motionPreference || systemMotion.matches
+        ? ''
+        : effectPieces(battle.effects);
   }
 
   function describeCell() {
     const tower = battle.towerAt(keyboardCell);
-    let description = battle.road.has(cellKey(keyboardCell)) ? '道路' : '空地';
+    let description: string = battle.terrainAt(keyboardCell);
     if (tower) description = TOWERS[tower.op].name;
     else if (op)
       description = battle.buildIssue(keyboardCell, op) || '可以建塔';
@@ -168,12 +173,17 @@ export function startDefense() {
     const promotion = promotesToElite(kind, tower?.operand ?? def.base)
       ? '，普通敌人变为精英'
       : '';
-    el('inspect-icon').innerHTML = towerIcon(kind, minimum === null);
+    el('inspect-icon').innerHTML = towerIcon(
+      kind,
+      tower?.targetMinimum === null,
+    );
     setText('inspect-name', def.name);
     let action = `命中时${def.action}${approximate ? '约 ' : ' '}${shown}${promotion}`;
     if (kind === 'modulus') action = '对目标取绝对值，例如 −8 变为 8';
     else if (minimum === null)
-      action = '数值为 0，停火中。可用相邻的加减塔激活。';
+      action = tower
+        ? '数值为 0，停火中。可用相邻的加减塔激活。'
+        : '基础值为 0，建在加减塔旁可激活。';
     setText('attack-description', action);
     const threshold =
       minimum && minimum.numerator > 0n
@@ -226,11 +236,9 @@ export function startDefense() {
       battle.level.waves[p === 'build' ? nextWave - 1 : battle.wave - 1]!;
     el('incoming').innerHTML = wave.groups
       .map((g) => {
-        const hp = new Health(g.hp);
-        const label = hp.parts().join('');
-        const type = g.kind === 'elite' ? '精英' : '普通';
-        const title = `${type}，数值 ${label}，共 ${g.count} 个`;
-        return `<span class="enemy-batch" title="${title}" aria-label="${title}"><b class="enemy-token ${g.kind} ${hp.negative ? 'negative' : ''}">${label}</b><span class="batch-count">×${g.count}</span></span>`;
+        const hp = new Health(g.hp, g.shield);
+        const title = `${enemyDescription(g.kind, hp)}，共 ${g.count} 个`;
+        return `<span class="enemy-batch" title="${title}" aria-label="${title}">${enemyIcon(g.kind, hp)}<span class="batch-count">×${g.count}</span></span>`;
       })
       .join('');
     el('end-screen').hidden = !ended;
@@ -285,6 +293,14 @@ export function startDefense() {
     stopClock();
     levelIndex = index;
     battle = new Battle(LEVELS[index]!);
+    document.documentElement.style.setProperty(
+      '--accent-light',
+      battle.level.accent.light,
+    );
+    document.documentElement.style.setProperty(
+      '--accent-dark',
+      battle.level.accent.dark,
+    );
     selected = undefined;
     op = undefined;
     hover = undefined;
@@ -311,7 +327,10 @@ export function startDefense() {
       );
     setText('max-wave', battle.level.waves.length);
     setText('max-lives', battle.level.lives);
-    el<SVGGElement>('terrain').innerHTML = fieldArtwork(battle.level);
+    el<SVGGElement>('terrain').innerHTML = fieldArtwork(
+      battle.level,
+      battle.landscape,
+    );
     el<SVGGElement>('turrets').innerHTML = placedPieces(battle.towers);
     paintUnits();
     stats();
@@ -468,6 +487,25 @@ export function startDefense() {
     setText('speed-value', speed + '×');
     el('speed').setAttribute('aria-label', `战斗速度 ${speed} 倍`);
   });
+  const themeButton = el<HTMLButtonElement>('theme-toggle');
+  function themeUI() {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    themeButton.setAttribute('aria-pressed', String(dark));
+    themeButton.title = dark ? '切换到浅色模式' : '切换到深色模式';
+    document
+      .querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', dark ? '#292f3c' : '#ebe9df');
+  }
+  themeUI();
+  themeButton.addEventListener('click', () => {
+    const root = document.documentElement;
+    const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = theme;
+    try {
+      localStorage.setItem(root.dataset.themeKey!, theme);
+    } catch {}
+    themeUI();
+  });
   function soundUI(enabled: boolean) {
     el('sound-toggle').setAttribute('aria-pressed', String(enabled));
     el('sound-toggle').title = enabled ? '关闭音效' : '开启音效';
@@ -512,7 +550,11 @@ export function startDefense() {
       paintCursor();
       return;
     }
-    if (e.code === 'Space' && document.activeElement !== el('sell')) {
+    if (
+      e.code === 'Space' &&
+      document.activeElement !== el('sell') &&
+      document.activeElement !== themeButton
+    ) {
       e.preventDefault();
       if (!e.repeat) waveAction();
       return;

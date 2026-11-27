@@ -5,6 +5,7 @@ export interface EnemyGroup {
   hp: number;
   count: number;
   route: number;
+  shield?: number;
 }
 export interface Wave {
   groups: EnemyGroup[];
@@ -13,11 +14,14 @@ export interface Wave {
 }
 export interface Level {
   name: string;
+  accent: { light: string; dark: string };
   focus: string;
   hint: string;
   funds: number;
   lives: number;
   paths: Cell[][];
+  // One character per square: . ground, , meadow, ~ river, h hill, H high mountain, t trees.
+  terrain: string[];
   towers: Tower[];
   waves: Wave[];
 }
@@ -45,34 +49,57 @@ const group = (
   route = 0,
 ): EnemyGroup => ({ hp, count, kind, route });
 
+const shielded = (
+  hp: number,
+  shield: number,
+  count: number,
+  route = 0,
+): EnemyGroup => ({ ...group(hp, count, 'normal', route), shield });
+
 export const LEVELS: Level[] = [
   {
     name: '折线前哨',
-    focus: '单线防守',
-    hint: '除号塔起始为 0。在它左右各放一座加号塔，就能得到 ÷2。',
+    accent: { light: '#659778', dark: '#84d4bd' },
+    focus: '河湾防守',
+    hint: '第二波会出现护盾敌人。试试在入口用加号塔破盾，在下一个弯道用减号塔收尾。',
     funds: 5000,
     lives: 6,
     paths: [
       path(
-        [0, 4],
-        [6, 4],
-        [6, 11],
-        [12, 11],
-        [12, 3],
-        [18, 3],
-        [18, 12],
-        [COLS - 1, 12],
+        [0, 2],
+        [5, 2],
+        [5, 8],
+        [10, 8],
+        [10, 3],
+        [15, 3],
+        [15, 9],
+        [COLS - 1, 9],
       ),
+    ],
+    terrain: [
+      ',,,,......~~~....,,,',
+      ',,t......~~~.t....,,',
+      ',,......~~~.........',
+      '.......~~...........',
+      ',,.....~~.......HH..',
+      ',,,....~~......HHH..',
+      '.,t,...~~.....HHH...',
+      '..,,...~~......HH.t,',
+      '.......~~~.,,,.....,',
+      'h.......~~~,t,,.....',
+      'hh.......~~~,,,.....',
+      'hh........~~~.......',
     ],
     towers: [],
     waves: [
       { groups: [group(8, 4), group(12, 3)], interval: 1.5, speed: 1.9 },
-      { groups: [group(24, 5), group(36, 4)], interval: 1.25, speed: 2.1 },
+      { groups: [group(24, 5), shielded(6, 8, 4)], interval: 1.25, speed: 2.1 },
       { groups: [group(48, 6), group(72, 4)], interval: 1.1, speed: 2.25 },
     ],
   },
   {
     name: '负数回廊',
+    accent: { light: '#cc5c8a', dark: '#ec88b1' },
     focus: '精英校准',
     hint: '除法先缩小大数，正数用减法收尾，负数用加法收尾。',
     funds: 5000,
@@ -80,14 +107,28 @@ export const LEVELS: Level[] = [
     paths: [
       path(
         [2, 0],
-        [2, 10],
-        [9, 10],
-        [9, 4],
-        [16, 4],
-        [16, 12],
-        [22, 12],
-        [22, ROWS - 1],
+        [2, 8],
+        [7, 8],
+        [7, 2],
+        [13, 2],
+        [13, 7],
+        [17, 7],
+        [17, ROWS - 1],
       ),
+    ],
+    terrain: [
+      '....,,,,.........hhh',
+      '....,,t,..........hh',
+      '...,t,,.............',
+      'HH..,,............~~',
+      'HHH..............~~~',
+      'HHHH............~~~.',
+      '.HH............~~~..',
+      '...............~~~..',
+      '........,,,...~~~.t,',
+      ',,......,t,,.~~~...,',
+      ',,t......,,,~~~.....',
+      ',,,,.......~~~......',
     ],
     towers: [],
     waves: [
@@ -97,7 +138,7 @@ export const LEVELS: Level[] = [
         speed: 2.0,
       },
       {
-        groups: [group(25, 4), group(-24, 4, 'elite')],
+        groups: [shielded(8, 12, 4), group(-24, 4, 'elite')],
         interval: 1.35,
         speed: 2.1,
       },
@@ -110,36 +151,51 @@ export const LEVELS: Level[] = [
   },
   {
     name: '双线汇流',
+    accent: { light: '#748dc2', dark: '#a4b6ef' },
     focus: '双入口协防',
-    hint: '两路敌人在中段汇合。用模长塔把负数精英转为正数，再用减号塔收尾。',
+    hint: '北线先来护盾敌人，南线会出现负数精英。可在两路汇合前分别用加号塔和模长塔处理。',
     funds: 5000,
     lives: 8,
     paths: [
       path(
-        [0, 2],
-        [6, 2],
-        [6, 7],
-        [13, 7],
-        [13, 12],
-        [19, 12],
-        [19, 5],
-        [23, 5],
+        [0, 1],
+        [5, 1],
+        [5, 5],
+        [10, 5],
+        [10, 9],
+        [15, 9],
+        [15, 3],
+        [COLS - 1, 3],
       ),
       path(
-        [0, 13],
-        [6, 13],
-        [6, 7],
-        [13, 7],
-        [13, 12],
-        [19, 12],
-        [19, 5],
-        [23, 5],
+        [0, 10],
+        [5, 10],
+        [5, 5],
+        [10, 5],
+        [10, 9],
+        [15, 9],
+        [15, 3],
+        [COLS - 1, 3],
       ),
+    ],
+    terrain: [
+      '.......,,,,.........',
+      '.......,t,..,,,.....',
+      ',,...hh.,..,t,,.....',
+      ',t,.hhh.....,,......',
+      ',,,..hh.............',
+      ',,..................',
+      '~~................HH',
+      '~~~....,t........HHH',
+      '.~~~...,,,.......HHH',
+      '..~~~...,,........HH',
+      '..~~~............,t,',
+      '...~~~..........,,,,',
     ],
     towers: [],
     waves: [
       {
-        groups: [group(14, 5), group(18, 5, 'normal', 1)],
+        groups: [shielded(6, 9, 5), group(18, 5, 'normal', 1)],
         interval: 0.85,
         speed: 1.95,
       },
@@ -154,7 +210,7 @@ export const LEVELS: Level[] = [
         speed: 2.2,
       },
       {
-        groups: [group(96, 8), group(-64, 7, 'elite', 1)],
+        groups: [shielded(16, 22, 4), group(96, 4), group(-64, 7, 'elite', 1)],
         interval: 0.75,
         speed: 2.35,
       },

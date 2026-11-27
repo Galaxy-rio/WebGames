@@ -14,6 +14,12 @@ import {
   type Tower,
 } from './rules.ts';
 import type { EnemyGroup, Level } from './levels.ts';
+import {
+  landscapeFor,
+  routePoint,
+  terrainNames,
+  type Landscape,
+} from './terrain.ts';
 
 const TICKS_PER_SECOND = 30;
 export const STEP = 1 / TICKS_PER_SECOND;
@@ -30,7 +36,7 @@ export interface Effect {
   from: Cell;
   to: Cell;
   color: string;
-  type: 'shot' | 'burst' | 'leak';
+  type: 'shot' | 'burst' | 'leak' | 'blocked' | 'broken';
   age: number;
 }
 
@@ -43,6 +49,7 @@ function prepareTowers(towers: readonly Tower[]) {
 export class Battle {
   readonly level: Level;
   readonly road: Set<number>;
+  readonly landscape: Landscape;
   towers: ResolvedTower[];
   enemies: Enemy[] = [];
   effects: Effect[] = [];
@@ -60,13 +67,33 @@ export class Battle {
     this.lives = level.lives;
     this.funds = level.funds;
     this.road = new Set(level.paths.flat().map(cellKey));
+    this.landscape = landscapeFor(level);
     this.towers = prepareTowers(level.towers);
+  }
+
+  get obstacles() {
+    return this.landscape.obstacles;
+  }
+
+  terrainAt(cell: Cell) {
+    const key = cellKey(cell);
+    const obstacle = this.obstacles.get(key);
+    if (this.road.has(key))
+      return obstacle === 'river'
+        ? '桥面'
+        : obstacle === 'mountain'
+          ? '隧道'
+          : '道路';
+    return obstacle ? terrainNames[obstacle] : '空地';
   }
 
   buildIssue(cell: Cell, op: Operator) {
     if (this.phase === 'won' || this.phase === 'lost') return '本关已结束';
-    if (!inBounds(cell) || this.road.has(cellKey(cell)))
-      return '道路上不能建塔';
+    if (!inBounds(cell)) return '地图边界外不能建塔';
+    const terrain = this.terrainAt(cell);
+    if (terrain === '树木') return '树木占据了这格';
+    if (terrain === '隧道') return '隧道内不能建塔';
+    if (terrain !== '空地') return terrain + '上不能建塔';
     if (this.towerAt(cell)) return '这里已有防御塔';
     if (this.funds < TOWERS[op].cost) return '部署点不足';
     return '';
@@ -131,7 +158,7 @@ export class Battle {
 
   private spawn(group: EnemyGroup) {
     const path = this.level.paths[group.route]!;
-    const health = new Health(group.hp);
+    const health = new Health(group.hp, group.shield);
     if (health.defeated(group.kind)) {
       this.defeat(group.kind, path[0]!);
       return;
@@ -173,8 +200,12 @@ export class Battle {
       type: 'shot',
       age: 0,
     });
+    const hit = target.health.hit(tower.op, tower.operand);
+    if (hit !== 'hit') {
+      this.effects.push({ from: to, to, color: '#94f0df', type: hit, age: 0 });
+      if (hit === 'blocked') return;
+    }
     if (promotesToElite(tower.op, tower.operand)) target.kind = 'elite';
-    target.health.hit(tower.op, tower.operand);
     if (target.health.defeated(target.kind)) {
       this.enemies.splice(this.enemies.indexOf(target), 1);
       this.defeat(target.kind, to);
@@ -209,12 +240,9 @@ export class Battle {
           age: 0,
         });
       } else {
-        const index = Math.floor(enemy.distance);
-        const fraction = enemy.distance - index;
-        const a = path[index]!;
-        const b = path[index + 1]!;
-        enemy.x = a.x + (b.x - a.x) * fraction;
-        enemy.y = a.y + (b.y - a.y) * fraction;
+        const position = routePoint(path, enemy.distance);
+        enemy.x = position.x;
+        enemy.y = position.y;
       }
     }
     this.enemies = this.enemies.filter((e) => e.remaining > 0);

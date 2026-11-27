@@ -6,6 +6,8 @@ interface Props {
 }
 const { name, size = 20 } = Astro.props;
 const paths: Record<string, string> = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',
+  moon: '<path d="M20.5 14a8.7 8.7 0 0 1-10.6-10.5A9 9 0 1 0 20.5 14Z"/>',
   core: '<path d="m12 2 8 3.5v6c0 4.5-4.6 8.1-8 10-3.4-1.9-8-5.5-8-10v-6Z"/><path d="m12 7 3.5 4.3-3.5 4.5-3.5-4.5Z" fill="currentColor" stroke="none"/>',
   credit:
     '<path d="m12 2 9 5v10l-9 5-9-5V7Z"/><path d="m12 7 4.5 5-4.5 5-4.5-5Z" fill="currentColor" stroke="none"/>',

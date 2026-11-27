@@ -9,9 +9,14 @@ import {
 
 export class Health {
   private value: Fraction;
+  shield: Fraction | null;
 
-  constructor(initial: number) {
+  constructor(initial: number, threshold?: number) {
     this.value = fromNumber(initial);
+    this.shield =
+      threshold !== undefined && initial <= threshold
+        ? fromNumber(threshold)
+        : null;
   }
 
   get negative() {
@@ -27,15 +32,36 @@ export class Health {
     );
   }
 
-  hit(op: Operator, value: number | Fraction | null) {
-    if (op === 'modulus') this.value = absolute(this.value);
+  hit(
+    op: Operator,
+    value: number | Fraction | null,
+  ): 'hit' | 'blocked' | 'broken' {
+    let next = this.value;
+    if (op === 'modulus') next = absolute(this.value);
     else if (value !== null) {
       const operand = typeof value === 'number' ? fromNumber(value) : value;
-      this.value = applyArithmetic(this.value, op, operand);
+      next = applyArithmetic(this.value, op, operand);
     }
+    if (
+      this.shield &&
+      next.numerator * this.value.denominator <
+        this.value.numerator * next.denominator
+    )
+      return 'blocked';
+    this.value = next;
+    if (
+      this.shield &&
+      next.numerator * this.shield.denominator >
+        this.shield.numerator * next.denominator
+    ) {
+      this.shield = null;
+      return 'broken';
+    }
+    return 'hit';
   }
 
   defeated(kind: EnemyKind) {
+    if (this.shield) return false;
     const { numerator, denominator } = this.value;
     return (
       numerator < denominator && (kind === 'normal' || numerator > -denominator)

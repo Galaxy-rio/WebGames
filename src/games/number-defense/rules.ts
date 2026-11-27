@@ -8,8 +8,8 @@ import {
 } from './numbers.ts';
 export { Health } from './health.ts';
 
-export const COLS = 24;
-export const ROWS = 16;
+export const COLS = 20;
+export const ROWS = 12;
 export const RANGE = 4;
 
 export const TOWERS = {

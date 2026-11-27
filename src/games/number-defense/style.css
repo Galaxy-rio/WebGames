@@ -5,7 +5,35 @@
   --line: #515552;
   --paper: #f4f4e9;
   --muted: #b0b6ac;
-  --lime: #cce979;
+  --accent: var(--accent-dark, #84d4bd);
+  --lime: var(--accent);
+  --surround: #292f3c;
+  --map-ground: #303442;
+  --map-grid: #acb7cb25;
+  --map-checker: #c9d4ee09;
+  --map-tick: #8895aa7a;
+  --map-label: #9daab4;
+  --river: #4e657e;
+  --bank-shadow: #132337c4;
+  --meadow: color-mix(in srgb, var(--accent) 5%, #1c2330);
+  --tree-crown: var(--accent);
+  --tree-mid: color-mix(in srgb, var(--accent) 64%, #ce918a);
+  --tree-bud: color-mix(in srgb, var(--accent) 45%, #ffb89a);
+  --tree-shadow: #111a2780;
+  --mountain-edge: color-mix(in srgb, var(--accent) 6%, #1e2330);
+  --mountain-shelf: color-mix(in srgb, var(--accent) 9%, #262a38);
+  --mountain-low: color-mix(in srgb, var(--accent) 11%, #2a2e3b);
+  --mountain-high: color-mix(in srgb, var(--accent) 15%, #282c39);
+  --mountain-dot: #121c26;
+  --peak-shadow: #101522;
+  --peak-opacity: 0.64;
+  --road: #505763;
+  --road-verge: #979fa8;
+  --rail: color-mix(in srgb, var(--accent) 14%, #fff9e9);
+  --bridge-shadow: #121d2e70;
+  --tunnel-mouth: #d1d2d1;
+  --tunnel-trace: #a5afba;
+  --tunnel-enemy: #f7eee2;
   --game-pointer: url('/images/number-defense-pointer.svg') 3 2;
   --mono: 'Arial', 'Microsoft YaHei', sans-serif;
   font:
@@ -15,7 +43,43 @@
     system-ui,
     sans-serif;
   color: var(--paper);
-  background: #c1db67;
+  background: var(--surround);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --accent: var(--accent-light, #659778);
+  --lime: color-mix(in srgb, var(--accent) 63%, white);
+  --surround: #ebe9df;
+  --paper: #283236;
+  --muted: #556461;
+  --panel: #fffdf4;
+  --line: #a8afa8;
+  --map-ground: #f6f3e9;
+  --map-grid: #6c7e7635;
+  --map-checker: #7285740c;
+  --map-tick: #728b7e88;
+  --map-label: #61726f;
+  --river: #a8dce4;
+  --bank-shadow: #416d7d74;
+  --meadow: color-mix(in srgb, var(--accent) 24%, #eff2dc);
+  --tree-crown: color-mix(in srgb, var(--accent) 78%, #365e55);
+  --tree-mid: color-mix(in srgb, var(--accent) 68%, #b6d398);
+  --tree-bud: color-mix(in srgb, var(--accent) 43%, #d4dca0);
+  --tree-shadow: #43575039;
+  --mountain-edge: color-mix(in srgb, var(--accent) 80%, #314d47);
+  --mountain-shelf: color-mix(in srgb, var(--accent) 92%, #43634e);
+  --mountain-high: color-mix(in srgb, var(--accent) 86%, #e7ebbb);
+  --mountain-low: color-mix(in srgb, var(--accent) 70%, #edeacb);
+  --mountain-dot: color-mix(in srgb, var(--accent) 45%, #233c37);
+  --peak-shadow: #5a566e;
+  --peak-opacity: 0.32;
+  --road: #fffef8;
+  --road-verge: #a5b7b7;
+  --rail: color-mix(in srgb, var(--accent) 12%, #45383e);
+  --bridge-shadow: #4266774f;
+  --tunnel-mouth: #39383d;
+  --tunnel-trace: #414542;
+  --tunnel-enemy: #332f38;
 }
 * {
   box-sizing: border-box;
@@ -25,8 +89,12 @@ body {
   margin: 0;
   min-height: 100svh;
   isolation: isolate;
-  background-color: #c1db67;
-  background-image: radial-gradient(circle, #4d602d29 1px, transparent 1.2px);
+  background-color: var(--surround);
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--accent) 16%, transparent) 1px,
+    transparent 1.2px
+  );
   background-size: 8px 8px;
 }
 body::before,
@@ -41,7 +109,8 @@ body::before {
   aspect-ratio: 1;
   top: -13%;
   left: -16%;
-  border: clamp(30px, 4vw, 75px) solid #eff4cbaa;
+  border: clamp(30px, 4vw, 75px) solid
+    color-mix(in srgb, var(--accent) 11%, transparent);
   transform: rotate(31deg);
   border-radius: 14%;
 }
@@ -50,7 +119,8 @@ body::after {
   aspect-ratio: 1;
   right: -15%;
   bottom: -18%;
-  border: clamp(35px, 5vw, 90px) solid #eff4cbbb;
+  border: clamp(35px, 5vw, 90px) solid
+    color-mix(in srgb, var(--accent) 9%, transparent);
   border-radius: 50%;
 }
 button,
@@ -92,7 +162,7 @@ svg {
   display: none !important;
 }
 .console {
-  width: min(calc(100% - 40px), 1460px, max(1020px, calc(150svh - 136px)));
+  width: min(calc(100% - 40px), 1460px, max(990px, calc(164svh - 85px)));
   margin: 0 auto;
   padding: 17px 0 19px;
 }
@@ -102,7 +172,7 @@ svg {
   border-radius: 12px;
   box-shadow:
     inset 0 0 0 1px #555951,
-    0 4px 0 #56653287;
+    0 4px 0 #10142050;
 }
 .mast {
   display: flex;
@@ -197,6 +267,18 @@ svg {
 .sound-btn {
   padding: 0;
   width: 36px;
+}
+.theme-btn > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.theme-btn .theme-day,
+:root[data-theme='light'] .theme-btn .theme-night {
+  display: none;
+}
+:root[data-theme='light'] .theme-btn .theme-day {
+  display: inline-flex;
 }
 .library-link {
   border-color: #697451;
@@ -320,11 +402,10 @@ svg {
   position: relative;
   border: 2px solid #111515;
   border-radius: 4px;
-  background: #292d30;
+  background: var(--map-ground);
 }
 #field {
   width: 100%;
-  aspect-ratio: 3 / 2;
   height: auto;
   display: block;
   cursor: var(--game-pointer), auto;
@@ -335,6 +416,29 @@ svg {
 }
 #field > g {
   pointer-events: none;
+}
+#enemies [data-underground] .enemy-shape {
+  fill: none;
+  stroke: color-mix(in srgb, var(--enemy-face) 35%, var(--tunnel-enemy));
+  stroke-dasharray: 4 3;
+}
+#enemies [data-underground] :is(.enemy-detail, .enemy-shadow, .shield-back) {
+  display: none;
+}
+#enemies [data-underground] text {
+  paint-order: stroke fill;
+  stroke: #fff5e6;
+  stroke-width: 3px;
+  stroke-linejoin: round;
+}
+#enemies
+  [data-underground]
+  :is(.enemy-shield circle, .enemy-shield rect, .enemy-sign rect) {
+  fill: none;
+  stroke-dasharray: 3.5 2.5;
+}
+#enemies [data-underground] .enemy-shield text {
+  stroke: #203a3c;
 }
 #field[data-mode='build'] {
   cursor: crosshair;
@@ -394,6 +498,7 @@ svg {
 }
 .field-legend {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: clamp(12px, 2vw, 28px);
   padding: 6px 8px;
@@ -423,6 +528,25 @@ svg {
   border: 1px dashed #76d8ba;
   border-radius: 50%;
 }
+.legend-mountain {
+  background: color-mix(in srgb, var(--mountain-high) 55%, var(--accent));
+  clip-path: polygon(0 92%, 37% 14%, 59% 51%, 76% 33%, 100% 92%);
+}
+.legend-river {
+  background: var(--river);
+  border-radius: 65% 30%;
+  transform: scaleY(0.65);
+}
+.legend-tree {
+  background:
+    radial-gradient(
+      circle at 38% 34%,
+      var(--tree-crown) 0 33%,
+      transparent 36%
+    ),
+    radial-gradient(circle at 75% 62%, var(--tree-mid) 0 25%, transparent 28%),
+    radial-gradient(circle at 32% 79%, var(--tree-bud) 0 20%, transparent 23%);
+}
 .legend-neighbor {
   border: 1px dashed #76d8ba;
   background: #72c7a91a;
@@ -445,6 +569,7 @@ svg {
 }
 .enemy-list {
   display: flex;
+  flex-wrap: wrap;
   gap: 9px;
   align-items: center;
 }
@@ -454,23 +579,8 @@ svg {
   align-items: center;
 }
 .enemy-token {
-  min-width: 25px;
-  height: 25px;
-  display: grid;
-  place-items: center;
-  padding: 0 4px;
-  background: #ff9b81;
-  color: #251e1b;
-  border-radius: 50%;
-  font: 900 0.82rem var(--mono);
-}
-.enemy-token.elite {
-  border-radius: 0;
-  background: #e9a1e6;
-  clip-path: polygon(50% 0, 99% 22%, 99% 77%, 50% 100%, 1% 77%, 1% 22%);
-}
-.enemy-token.negative {
-  background: #aeb4ff;
+  width: 35px;
+  height: 37px;
 }
 .batch-count {
   color: #cacfc4;
@@ -490,8 +600,8 @@ svg {
 button.bright-btn {
   background: var(--lime);
   color: #1b2317;
-  border: 1px solid #e4ffab;
-  box-shadow: inset 0 -3px 0 #91aa4e;
+  border: 1px solid color-mix(in srgb, var(--lime) 52%, white);
+  box-shadow: inset 0 -3px 0 color-mix(in srgb, var(--accent) 67%, #33413c);
   border-radius: 6px;
   justify-content: center;
   gap: 8px;
@@ -521,38 +631,41 @@ button.bright-btn:active {
   overflow: hidden;
   color: #273322;
   border-radius: 6px 6px 3px 3px;
-  background: #c4e780;
+  background: color-mix(in srgb, var(--accent) 65%, #f4f3d2);
 }
 .poster-grid {
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: repeating-linear-gradient(
-    128deg,
-    transparent 0 18px,
-    #e7ffaa40 18px 27px,
-    transparent 27px 43px
+  background-image: linear-gradient(
+    125deg,
+    transparent 30%,
+    #efffb84a 30% 41%,
+    transparent 41% 80%,
+    #efffb84a 80% 91%,
+    transparent 91%
   );
+  background-size: 74px 106px;
 }
-.poster-grid::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 0 45%;
-  background-image: radial-gradient(#50663d66 1px, transparent 1.4px);
-  background-size: 7px 7px;
-  transform: skew(-12deg);
+.poster-grid svg {
+  width: 100%;
+  height: 100%;
+  fill: color-mix(in srgb, var(--accent) 32%, #243531);
+  opacity: 0.35;
 }
 .mini-map {
   position: absolute;
-  right: -7%;
-  width: 58%;
-  top: 12%;
-  color: #3a5136;
-  opacity: 0.73;
-  transform: rotate(-11deg);
+  right: 2%;
+  width: 45%;
+  top: 5%;
+  bottom: 5%;
+  color: color-mix(in srgb, var(--accent) 32%, #213531);
+  opacity: 0.84;
+  transform: rotate(-5deg);
 }
 .mini-map svg {
   width: 100%;
+  height: 100%;
 }
 .mission-copy {
   position: relative;
@@ -608,9 +721,9 @@ button.bright-btn:active {
   font: bold 0.78rem var(--mono);
 }
 .level-tab[aria-pressed='true'] {
-  background: #c8e684;
+  background: var(--lime);
   color: #263020;
-  border-color: #d9eea6;
+  border-color: color-mix(in srgb, var(--lime) 62%, white);
 }
 .reset-btn {
   font-size: 0.76rem;
@@ -631,12 +744,29 @@ button.bright-btn:active {
   border-radius: 5px 5px 2px 2px;
   color: #222329;
   background-color: var(--bar);
-  background-image: repeating-linear-gradient(
-    49deg,
-    transparent 0 12px,
-    #ffffff27 12px 20px,
-    transparent 20px 31px
+  background-image: linear-gradient(
+    45deg,
+    transparent 23%,
+    #ffffff29 23% 40%,
+    transparent 40% 73%,
+    #ffffff29 73% 90%,
+    transparent 90%
   );
+  background-size: 48px 48px;
+}
+@keyframes nd-stripe-drift {
+  to {
+    background-position: var(--stripe-step, 48px) 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.reduce-motion) .strip {
+    animation: nd-stripe-drift 8s linear infinite;
+  }
+  :root:not(.reduce-motion) .poster-grid {
+    --stripe-step: 74px;
+    animation: nd-stripe-drift 14s linear infinite reverse;
+  }
 }
 .violet {
   --bar: #b59be7;
@@ -867,6 +997,101 @@ button.bright-btn:active {
 .game-dialog::backdrop {
   background: #151a16b8;
 }
+:root[data-theme='light']
+  :is(.panel, .mast, .battle-panel, .game-dialog, .end-card) {
+  background-color: var(--panel);
+  border-color: #707871;
+  box-shadow:
+    inset 0 0 0 1px #fffdf5,
+    0 3px 0 #77807240;
+}
+:root[data-theme='light']
+  :is(.brand h1, .readout strong, .inspect-footer > span b, .speed-btn) {
+  color: var(--paper);
+}
+:root[data-theme='light']
+  :is(.brand h1 span, .field-heading h2 svg, .help-content h3, .end-emblem) {
+  color: color-mix(in srgb, var(--accent) 55%, #263c36);
+}
+:root[data-theme='light']
+  :is(
+    .nav-btn,
+    .speed-btn,
+    .reset-btn,
+    .level-tab,
+    .confirm-actions button,
+    .end-actions button,
+    .tower-card
+  ) {
+  color: var(--paper);
+  border-color: #aab2a7;
+  background-color: #f0f0e6;
+}
+:root[data-theme='light'] :is(.level-tab[aria-pressed='true'], .library-link) {
+  background-color: color-mix(in srgb, var(--accent) 30%, #fffdf0);
+  border-color: var(--accent);
+}
+:root[data-theme='light'] .tower-card:is(:hover, [aria-pressed='true']) {
+  border-color: color-mix(in srgb, var(--tower) 60%, #42534b);
+  background-color: color-mix(in srgb, var(--tower) 24%, #fffdf4);
+}
+:root[data-theme='light']
+  :is(
+    .field-size,
+    .field-legend,
+    .mission-hint,
+    .shop-note,
+    .inspect-empty,
+    .inspect-main p,
+    .inspect-footer > span,
+    .batch-count,
+    .metric-number small,
+    .tower-card kbd,
+    .end-card p,
+    .help-content p,
+    .confirm-dialog p
+  ) {
+  color: var(--muted);
+}
+:root[data-theme='light'] .calculation {
+  background: #efeee2;
+  border-color: #bfc5b8;
+}
+:root[data-theme='light'] .calculation div:last-child b {
+  color: #286b59;
+}
+:root[data-theme='light'] .metric-icon {
+  background: color-mix(in srgb, var(--tint) 30%, #f2f1e7);
+  color: color-mix(in srgb, var(--tint) 38%, #344044);
+}
+:root[data-theme='light'] .price {
+  color: #85560e;
+}
+:root[data-theme='light'] .tower-card[data-poor='true'] .price {
+  color: #9c3232;
+}
+:root[data-theme='light'] .map-rim {
+  border-color: #a6aaa0;
+}
+:root[data-theme='light'] .phase[data-phase='build'] {
+  background: #e0e8d6;
+  color: #405931;
+}
+:root[data-theme='light'] .phase[data-phase='running'] {
+  background: #f8e1bb;
+  color: #80521d;
+}
+:root[data-theme='light'] .phase[data-phase='paused'] {
+  background: #dce8ed;
+  color: #375b70;
+}
+:root[data-theme='light'] .phase[data-phase='lost'] {
+  background: #f4dcd3;
+  color: #823a2d;
+}
+:root[data-theme='light'] :is(button, a, #field):focus-visible {
+  outline-color: #3a6a83;
+}
 .game-dialog .strip {
   min-height: 35px;
   position: sticky;
@@ -1037,6 +1262,9 @@ button.bright-btn:active {
   }
 }
 @media (max-width: 540px) {
+  .theme-btn > span > span {
+    display: none;
+  }
   .console {
     width: calc(100% - 12px);
     padding: 5px 0 12px;
@@ -1155,9 +1383,8 @@ button.bright-btn:active {
     gap: 5px;
   }
   .enemy-token {
-    min-width: 20px;
-    height: 20px;
-    font-size: 0.69rem;
+    width: 29px;
+    height: 31px;
   }
   .batch-count {
     font-size: 0.65rem;
